@@ -26,7 +26,8 @@
 // process vs. in the MCP server's process).
 
 import { JiraClient } from "../auth/jira-client.js";
-import { getConfig } from "../config.js";
+import { getConfig, MissingConfigError } from "../config.js";
+import { NotConnectedError, notConnectedMessage } from "./connection.js";
 import { operations } from "../core/operations.js";
 import { invokeAndSandbox } from "../codeapi/bridge.js";
 import type { SandboxResult } from "../types/refs.js";
@@ -46,9 +47,18 @@ export async function callDirect(
   args: Record<string, unknown>,
 ): Promise<DirectCallResult> {
   // getConfig() loads .env / .env.local (via dotenv), validates the
-  // required Jira creds, and returns a JiraConfig. Any missing var
-  // throws a clear error message that the CLI surfaces verbatim.
-  const config = getConfig();
+  // required Jira creds, and returns a JiraConfig. Missing creds are
+  // re-raised as NotConnectedError: reaching direct mode means
+  // JIRA_MCP_SOCKET was unset too, and that's usually the real fix.
+  let config;
+  try {
+    config = getConfig();
+  } catch (err) {
+    if (err instanceof MissingConfigError) {
+      throw new NotConnectedError(notConnectedMessage(err.missing));
+    }
+    throw err;
+  }
   const client = new JiraClient(config);
   return invokeAndSandbox(
     operations,

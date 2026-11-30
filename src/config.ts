@@ -174,6 +174,19 @@ export function withCredentials(
   return { ...base, email, apiToken, tokenType: detectTokenType(apiToken) };
 }
 
+// Typed so jira-cli can tell "no credentials" apart from other config
+// errors: in code-api sessions the usual cause is a missing
+// JIRA_MCP_SOCKET, not missing credentials, and the message has to say so.
+export class MissingConfigError extends Error {
+  constructor(
+    readonly missing: string[],
+    message: string,
+  ) {
+    super(message);
+    this.name = "MissingConfigError";
+  }
+}
+
 export function getConfig(): JiraConfig {
   const host = process.env.JIRA_HOST;
   const email = process.env.JIRA_EMAIL;
@@ -189,7 +202,8 @@ export function getConfig(): JiraConfig {
   if (!apiToken) missing.push("JIRA_API_TOKEN");
 
   if (missing.length > 0) {
-    throw new Error(
+    throw new MissingConfigError(
+      missing,
       `Missing required environment variables: ${missing.join(", ")}\n\n` +
         "Please set the following environment variables:\n" +
         "  JIRA_HOST     - Your Jira instance URL (e.g., https://yourcompany.atlassian.net)\n" +

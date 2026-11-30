@@ -86,10 +86,25 @@ describe("installSkill", () => {
     expect(SKILL_CONTENT).toMatch(/^description:/m);
     // Body must mention the canonical npx invocation so the agent
     // learns the binary path from the skill alone.
-    expect(SKILL_CONTENT).toContain("npx -y -p github:scottlepp/ultra-jira-mcp");
+    // Points at main: the old #codeapi branch predates markdown→ADF
+    // and JSON parsing of --fields=@file.
+    expect(SKILL_CONTENT).toContain("npx -y -p github:criblio/ultra-jira-mcp jira-cli");
+    expect(SKILL_CONTENT).not.toContain("#codeapi");
     expect(SKILL_CONTENT).toContain("jira-cli --help");
     // Subtasks gotcha is the same recurring issue we hit in real
     // sessions; its presence in the skill is load-bearing.
     expect(SKILL_CONTENT).toContain("parent =");
+  });
+
+  it("SKILL_CONTENT teaches the socket flow and a working issue.create", () => {
+    // Agents that dropped the socket prefix read the old credentials
+    // paragraph as "you have no Jira access" and switched tools.
+    expect(SKILL_CONTENT).toContain("jira_code_api");
+    expect(SKILL_CONTENT).toContain("JIRA_MCP_SOCKET=<socketAddress>");
+    expect(SKILL_CONTENT).toContain("No JIRA_MCP_SOCKET is set, and direct mode is");
+    // issue.create takes --fields; --summary/--projectKey/--issueType
+    // don't exist and the CLI rejects unknown flags (#301).
+    expect(SKILL_CONTENT).toContain("jira-cli issue.create --fields=@/tmp/issue.json");
+    expect(SKILL_CONTENT).not.toMatch(/--projectKey|--issueType|--summary=/);
   });
 });

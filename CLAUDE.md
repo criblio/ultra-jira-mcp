@@ -132,7 +132,7 @@ lockfile (useful as a pre-commit / CI guard).
 - **User-facing** (`src/cli/install-skill.ts` → `~/.claude/skills/jira/`):
   teaches any Claude Code session how to drive `jira-cli`. Installed
   via `npm run install-skill` from a local checkout or
-  `npx -y -p github:scottlepp/ultra-jira-mcp#codeapi jira-cli install-skill`.
+  `npx -y -p github:criblio/ultra-jira-mcp jira-cli install-skill`.
 - **Contributor** (`.claude/skills/jira-mcp-dev/`): auto-loaded when
   working inside this repo. Teaches the layered architecture, the
   toolkit boundary, and where to add new operations.

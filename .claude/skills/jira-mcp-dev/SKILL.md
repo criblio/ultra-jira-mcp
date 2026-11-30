@@ -102,7 +102,7 @@ The user-facing skill (`name: jira`, written to
 stay in sync:
 
 - `npm run install-skill` from a local checkout (this repo).
-- `npx -y -p github:scottlepp/ultra-jira-mcp#codeapi jira-cli install-skill`
+- `npx -y -p github:criblio/ultra-jira-mcp jira-cli install-skill`
   from anywhere.
 
 Both call the same `installSkill()` in `src/cli/install-skill.ts`

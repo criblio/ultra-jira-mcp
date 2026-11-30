@@ -154,16 +154,44 @@ describe("jira-cli", () => {
     expect(r.stderr).toContain("bogusFlag");
   });
 
-  it("falls through to direct mode when JIRA_MCP_SOCKET is unset and surfaces the missing-creds error", async () => {
-    // No socket, no Jira creds → direct mode kicks in, getConfig()
-    // detects the missing env vars, and the CLI surfaces that error
-    // with exit code 1. The error message names the missing vars so
-    // the user knows what to set.
+  it("falls through to direct mode when JIRA_MCP_SOCKET is unset and points at the socket before credentials", async () => {
+    // No socket, no Jira creds → direct mode kicks in and getConfig()
+    // finds the creds missing. In code-api sessions the real cause is
+    // a dropped JIRA_MCP_SOCKET prefix, so the error leads with that and
+    // names jira_code_api; a bare "missing JIRA_API_TOKEN" sent agents
+    // off to other Jira clients.
     const r = await runCli(["issue.get", "--issueIdOrKey=ABC-1"]);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("Missing required environment variables");
-    expect(r.stderr).toContain("JIRA_HOST");
-    expect(r.stderr).toContain("JIRA_API_TOKEN");
+    expect(r.stderr).toContain("NotConnected: No JIRA_MCP_SOCKET is set");
+    expect(r.stderr).toContain("missing JIRA_HOST, JIRA_EMAIL, JIRA_API_TOKEN");
+    expect(r.stderr).toContain("jira_code_api");
+    expect(r.stderr.indexOf("jira_code_api")).toBeLessThan(r.stderr.indexOf("standalone use"));
+  });
+
+  it("names only the credentials that are actually missing", async () => {
+    const r = await runCli(["issue.get", "--issueIdOrKey=ABC-1"], {
+      JIRA_HOST: "https://example.atlassian.net",
+      JIRA_EMAIL: "someone@example.com",
+    });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("direct mode is missing JIRA_API_TOKEN.");
+  });
+
+  it("reports a stale JIRA_MCP_SOCKET instead of a bare connection error", async () => {
+    const r = await runCli(["issue.get", "--issueIdOrKey=ABC-1"], {
+      JIRA_MCP_SOCKET: "/tmp/jira-mcp-test-no-such-dir/ipc.sock",
+    });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("points at /tmp/jira-mcp-test-no-such-dir/ipc.sock, which no longer exists");
+    expect(r.stderr).toContain("Call the jira_code_api tool again");
+    expect(r.stderr).not.toContain("SocketError");
+  });
+
+  it("--help still works with a stale JIRA_MCP_SOCKET", async () => {
+    const r = await runCli(["--help"], { JIRA_MCP_SOCKET: "/tmp/jira-mcp-test-no-such-dir/ipc.sock" });
+    expect(r.code).toBe(0);
+    const op = await runCli(["issue.get", "--help"], { JIRA_MCP_SOCKET: "/tmp/jira-mcp-test-no-such-dir/ipc.sock" });
+    expect(op.code).toBe(0);
   });
 
   it("--help in direct mode (no socket, no creds) still works", async () => {
