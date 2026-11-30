@@ -37,11 +37,14 @@ async function main() {
   } else {
     modeState = { mode: "classic", tools: getV2Tools(jiraConfig.toolFilter) };
   }
-  const server = createJiraServer({
-    modeState,
-    getClient: () => client,
-    disabledActions: jiraConfig.toolFilter.disabledActions,
-  });
+  // The SDK builds a server per connection (and one for a discarded
+  // server/discover probe); the client and bridge above are shared.
+  const createServer = () =>
+    createJiraServer({
+      modeState,
+      getClient: () => client,
+      disabledActions: jiraConfig.toolFilter.disabledActions,
+    });
 
   // Surface the active filter on stderr so users can confirm their
   // env vars took effect.
@@ -61,8 +64,8 @@ async function main() {
     (modeState.mode === "classic" ? `, tools=${modeState.tools.length}` : "") +
     ")";
 
-  await startStdioServer({
-    server,
+  const handle = await startStdioServer({
+    createServer,
     banner,
     // Shutdown order matters:
     //   1) close the MCP transport so we stop accepting new tool calls
@@ -75,7 +78,7 @@ async function main() {
     // cleanly after this returns.
     async onShutdown(signal) {
       console.error(`Received ${signal}, shutting down`);
-      await server.close().catch(() => {});
+      await handle.close().catch(() => {});
       if (modeState.mode === "code-api") {
         await modeState.bridge.close().catch(() => {});
       }
