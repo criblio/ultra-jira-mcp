@@ -4,6 +4,8 @@
 // each with a `JiraClient` for that session's credentials, because an
 // SDK `Server` connects to a single transport.
 
+import { createRequire } from "node:module";
+
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
@@ -24,6 +26,13 @@ import {
 import { resourceDefinitions, resourceTemplates, handleResource } from "./resources/index.js";
 import { getV2Tools, handleV2Tool } from "./tools/v2/index.js";
 
+// Reported to clients in `initialize`. Read from package.json (one
+// level up from both src/ and build/) so it can't drift from releases;
+// it said "2.0.0" from 2.1 onward.
+const SERVER_VERSION: string = (
+  createRequire(import.meta.url)("../package.json") as { version: string }
+).version;
+
 export type ModeState =
   | { mode: "classic"; tools: ReturnType<typeof getV2Tools> }
   | { mode: "code-api"; bridge: BridgeServer; ctx: CodeApiToolContext };
@@ -37,7 +46,7 @@ export interface JiraServerOptions {
 export function createJiraServer(opts: JiraServerOptions): Server {
   const { modeState, getClient, disabledActions } = opts;
   const server = new Server(
-    { name: "ultra-jira-mcp", version: "2.0.0" },
+    { name: "ultra-jira-mcp", version: SERVER_VERSION },
     { capabilities: { tools: {}, resources: {} } },
   );
 
