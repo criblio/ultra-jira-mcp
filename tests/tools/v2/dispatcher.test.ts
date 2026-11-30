@@ -311,11 +311,11 @@ describe("buildInputSchema", () => {
     expect(schema.description).toContain("requires name");
   });
 
-  it("emits oneOf for ZodUnion fields so agents see the variant types", () => {
+  it("emits anyOf for ZodUnion fields so agents see the variant types", () => {
     // Regression test for PR #174 review: previously ZodUnion fell
     // through to the default branch and produced { description } only,
-    // leaving the wire shape unconstrained. oneOf nested under a
-    // property is fine — only top-level oneOf is rejected.
+    // leaving the wire shape unconstrained. anyOf nested under a
+    // property is fine — only top-level anyOf is rejected.
     const tool: ConsolidatedTool = {
       name: "jira_u",
       description: "",
@@ -335,17 +335,17 @@ describe("buildInputSchema", () => {
       properties: Record<string, unknown>;
     };
     const picky = schema.properties.picky as {
-      oneOf?: Array<{ type?: string; items?: { type?: string } }>;
+      anyOf?: Array<{ type?: string; items?: { type?: string } }>;
       description?: string;
     };
     expect(picky?.description).toBe("string, array of strings, or number");
-    expect(picky?.oneOf).toHaveLength(3);
-    expect(picky?.oneOf?.[0]).toEqual({ type: "string" });
-    expect(picky?.oneOf?.[1]).toEqual({
+    expect(picky?.anyOf).toHaveLength(3);
+    expect(picky?.anyOf?.[0]).toEqual({ type: "string" });
+    expect(picky?.anyOf?.[1]).toEqual({
       type: "array",
       items: { type: "string" },
     });
-    expect(picky?.oneOf?.[2]).toEqual({ type: "number" });
+    expect(picky?.anyOf?.[2]).toEqual({ type: "number" });
   });
 
   it("preserves descriptions when describe() is on the optional wrapper", () => {
@@ -379,12 +379,12 @@ describe("buildInputSchema", () => {
     expect(schema.properties.inner.description).toBe("on the inner");
   });
 
-  it("emits a property-level oneOf when a field has different types across actions", () => {
+  it("emits a property-level anyOf when a field has different types across actions", () => {
     // Regression: jira_issue.fields is z.string() in `get` (CSV
     // list) but z.record(...) in `create`/`update`/`transition`.
     // The original flat-merge took first-wins, so create/update
     // saw `{ type: "string" }` and the agent would send a string
-    // that failed Zod validation. Property-level oneOf lets the
+    // that failed Zod validation. Property-level anyOf lets the
     // agent see both variants.
     const tool: ConsolidatedTool = {
       name: "jira_collide",
@@ -405,12 +405,38 @@ describe("buildInputSchema", () => {
       },
     };
     const schema = buildInputSchema(tool) as {
-      properties: { fields: { oneOf?: Array<{ type?: string }> } };
+      properties: { fields: { anyOf?: Array<{ type?: string }> } };
     };
     const fields = schema.properties.fields;
-    expect(fields.oneOf).toBeDefined();
-    const types = fields.oneOf!.map((v) => v.type).sort();
+    expect(fields.anyOf).toBeDefined();
+    const types = fields.anyOf!.map((v) => v.type).sort();
     expect(types).toEqual(["object", "string"]);
+  });
+
+  it("treats shapes that differ only in description as one variant", () => {
+    // jira_issue.fields: `create` describes its record, `update` doesn't.
+    // Counting them as two object variants made a oneOf that rejected
+    // every object under SDK v2's argument validation.
+    const tool: ConsolidatedTool = {
+      name: "jira_desc",
+      description: "",
+      actions: {
+        get: { description: "", schema: z.object({ fields: z.string().optional() }), operation: "fx.get" },
+        create: {
+          description: "",
+          schema: z.object({ fields: z.record(z.string(), z.unknown()).describe("Field map") }),
+          operation: "fx.create",
+        },
+        update: {
+          description: "",
+          schema: z.object({ fields: z.record(z.string(), z.unknown()).optional() }),
+          operation: "fx.update",
+        },
+      },
+    };
+    const fields = (buildInputSchema(tool) as { properties: { fields: { anyOf?: unknown[] } } }).properties
+      .fields;
+    expect(fields.anyOf).toHaveLength(2);
   });
 
   it("does not let an action-named field clobber the discriminator", () => {

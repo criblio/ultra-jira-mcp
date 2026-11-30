@@ -160,6 +160,7 @@ Claude Code fills in `${JIRA_API_TOKEN}` from the environment it was started in,
 - `JIRA_MCP_HTTP_HOST=0.0.0.0` is for inside a container only. Outside one, keep the `127.0.0.1` default.
 - The server only accepts requests whose `Host` is `localhost`, `127.0.0.1` or `[::1]` at the port it listens on, which blocks DNS rebinding from a web page. Publish the same port number on the host as inside the container.
 - A session keeps the credentials it started with. A later request in that session with a different `Jira-Email` or `Jira-Api-Token` gets a 403. A new session without both headers gets a 401.
+- Clients on the stateless 2026-07-28 MCP protocol don't open sessions: every request carries both headers and gets its own Jira client, and a request without them gets a 401. The server speaks both that revision and 2025-11-25, over HTTP and stdio.
 - All sessions run in one process, so they share its files: whatever the server writes goes to one session directory under `/tmp/jira-mcp`, and the attachment upload action can read any file the server can. Run one shared server per person rather than one for a team.
 
 ## Tool surface

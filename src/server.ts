@@ -1,26 +1,26 @@
-// Builds one Jira MCP `Server` with its handlers.
+// Builds one Jira MCP server (an SDK v2 `McpServer`).
 //
-// stdio mode builds one at startup. HTTP mode builds one per session,
-// each with a `JiraClient` for that session's credentials, because an
-// SDK `Server` connects to a single transport.
+// The toolkit's boot helpers call this as a factory: stdio builds one
+// per connection (plus one for a discarded `server/discover` probe),
+// shared HTTP mode one per 2025 session or per 2026-07-28 request, each
+// with a `JiraClient` for that caller's credentials. Keep it cheap and
+// keep shared state (the client, the code-api bridge) outside.
 
 import { createRequire } from "node:module";
 
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-  ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema,
-  ReadResourceRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+  fromJsonSchema,
+  McpServer,
+  ResourceTemplate,
+  type JsonSchemaType,
+  type ReadResourceResult,
+} from "@modelcontextprotocol/server";
 
 import { JiraApiError, type JiraClient } from "./auth/jira-client.js";
 import type { BridgeServer } from "./codeapi/bridge.js";
 import {
   buildCodeApiToolResponse,
   jiraCodeApiToolDefinition,
-  JIRA_CODE_API_TOOL_NAME,
   type CodeApiToolContext,
 } from "./codeapi/tool.js";
 import { resourceDefinitions, resourceTemplates, handleResource } from "./resources/index.js";
@@ -43,61 +43,61 @@ export interface JiraServerOptions {
   disabledActions: readonly string[];
 }
 
-export function createJiraServer(opts: JiraServerOptions): Server {
+export function createJiraServer(opts: JiraServerOptions): McpServer {
   const { modeState, getClient, disabledActions } = opts;
-  const server = new Server(
-    { name: "ultra-jira-mcp", version: SERVER_VERSION },
-    { capabilities: { tools: {}, resources: {} } },
-  );
+  const mcp = new McpServer({ name: "ultra-jira-mcp", version: SERVER_VERSION });
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
-    if (modeState.mode === "classic") return { tools: modeState.tools };
-    return { tools: [jiraCodeApiToolDefinition] };
-  });
-
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const { name, arguments: args } = request.params;
-
-    try {
-      if (modeState.mode === "code-api") {
-        if (name !== JIRA_CODE_API_TOOL_NAME) {
-          throw new Error(
-            `Unknown tool in code-api mode: ${name}. Only "${JIRA_CODE_API_TOOL_NAME}" is exposed; ` +
-              `set JIRA_TOOL_MODE=classic for the consolidated tool surface.`,
-          );
-        }
-        const result = buildCodeApiToolResponse(modeState.ctx);
-        return textResponse(result);
-      }
-
-      const result = await handleV2Tool(getClient(), name, args || {}, disabledActions);
-      return textResponse(result);
-    } catch (error) {
-      return errorResponse(error);
+  // McpServer validates arguments against these schemas before the
+  // handler runs, so they must accept every action's shape (see the
+  // anyOf merge in tools/v2/dispatcher.ts). Unknown tools get -32602.
+  if (modeState.mode === "code-api") {
+    const def = jiraCodeApiToolDefinition;
+    mcp.registerTool(
+      def.name,
+      { description: def.description, inputSchema: fromJsonSchema(def.inputSchema as JsonSchemaType) },
+      async () => textResponse(buildCodeApiToolResponse(modeState.ctx)),
+    );
+  } else {
+    for (const tool of modeState.tools) {
+      mcp.registerTool(
+        tool.name,
+        { description: tool.description, inputSchema: fromJsonSchema(tool.inputSchema as JsonSchemaType) },
+        async (args) => {
+          try {
+            return textResponse(
+              await handleV2Tool(getClient(), tool.name, (args ?? {}) as Record<string, unknown>, disabledActions),
+            );
+          } catch (error) {
+            return errorResponse(error);
+          }
+        },
+      );
     }
-  });
+  }
 
-  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-    resources: resourceDefinitions,
-  }));
-
-  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
-    resourceTemplates,
-  }));
-
-  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-    const { uri } = request.params;
+  const read = async (uri: URL): Promise<ReadResourceResult> => {
     try {
-      return await handleResource(getClient(), uri);
+      return await handleResource(getClient(), uri.href);
     } catch (error) {
       if (error instanceof JiraApiError) {
         throw new Error(`Jira API error (${error.statusCode}): ${error.message}`);
       }
       throw error;
     }
-  });
+  };
+  for (const r of resourceDefinitions) {
+    mcp.registerResource(r.name, r.uri, { description: r.description, mimeType: r.mimeType }, read);
+  }
+  for (const t of resourceTemplates) {
+    mcp.registerResource(
+      t.name,
+      new ResourceTemplate(t.uriTemplate, { list: undefined }),
+      { description: t.description, mimeType: t.mimeType },
+      (uri) => read(uri),
+    );
+  }
 
-  return server;
+  return mcp;
 }
 
 // --- Response helpers --------------------------------------------------
