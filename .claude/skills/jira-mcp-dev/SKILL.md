@@ -88,28 +88,31 @@ npm test                # vitest, ~400 tests, no live Jira
 npm run test:watch      # iterate on one file
 npm run inspector       # MCP inspector against build/index.js
 npm run benchmark       # tool-list + per-call bytes; needs .env.local
-npm run install-skill   # writes ~/.claude/skills/jira/SKILL.md from this checkout
+npm run install-skill   # writes ~/.claude/skills/jira/ (all of skills/jira) from this checkout
 ```
 
 The benchmark needs `.env.local` with `JIRA_HOST`, `JIRA_EMAIL`,
 `JIRA_API_TOKEN`, plus `JIRA_BENCH_TICKET_RICH` and
 `JIRA_BENCH_TICKET_SIMPLE` keys.
 
-## Two install paths for the user-facing skill
+## The user-facing skill
 
-The user-facing skill (`name: jira`, written to
-`~/.claude/skills/jira/SKILL.md`) has two install paths and they must
-stay in sync:
+The user-facing skill lives in `skills/jira/` (`SKILL.md` plus
+`references/`). One directory, three uses:
 
-- `npm run install-skill` from a local checkout (this repo).
-- `npx -y -p github:criblio/ultra-jira-mcp jira-cli install-skill`
-  from anywhere.
+- **Served over MCP.** `createJiraServer` attaches it (SDK `loadSkills`,
+  loaded once in `loadJiraSkills`), so clients with skills support get the
+  version matching the running server.
+- **Installed.** `jira-cli install-skill` (or `npm run install-skill` from
+  a checkout) writes it to `~/.claude/skills/jira/`; `--check` flags a
+  stale copy.
+- **Checked.** `tests/skill.test.ts` runs the toolkit's
+  `checkSkillAgainstManifest`, so an example naming an operation or flag
+  the manifest lacks fails CI. It also pins a few load-bearing lines.
 
-Both call the same `installSkill()` in `src/cli/install-skill.ts`
-with the same `SKILL_CONTENT` constant. If you edit the skill body,
-edit it there — the install-skill tests
-(`tests/cli/install-skill.test.ts`) pin the frontmatter shape and a
-few load-bearing sentences, so they'll catch accidental drift.
+Edit the markdown files directly. Keep content static per version (no
+socket paths or other per-session values): hosts cache skill files by
+digest.
 
 ## Imports
 

@@ -248,13 +248,14 @@ describe("jira-cli", () => {
     // Subprocess-level smoke test for the meta-command dispatch path.
     // Touches the real CLI bin to confirm: (a) `install-skill` is
     // recognized as a positional, (b) bare boolean `--print` parses
-    // without erroring, (c) skill content lands on stdout. The
-    // detailed install behaviours (write/refuse/overwrite) are
-    // covered in install-skill.test.ts.
+    // without erroring, (c) every file of skills/jira lands on stdout.
+    // Install, refuse, overwrite, and --check are covered by the
+    // toolkit's install-skill tests.
     const r = await runCli(["install-skill", "--print"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("name: jira");
+    expect(r.stdout).toContain("==> SKILL.md <==\n---\nname: jira");
     expect(r.stdout).toContain("jira-cli --help");
+    expect(r.stdout).toContain("==> references/writing.md <==");
   });
 
   it("install-skill --help prints subcommand help, not operation help", async () => {
