@@ -16,7 +16,10 @@ import {
   type ReadResourceResult,
 } from "@modelcontextprotocol/server";
 
+import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
+
 import { JiraApiError, type JiraClient } from "./auth/jira-client.js";
+import { SKILLS_DIR } from "./skill-dir.js";
 import type { BridgeServer } from "./codeapi/bridge.js";
 import {
   buildCodeApiToolResponse,
@@ -41,6 +44,8 @@ export interface JiraServerOptions {
   modeState: ModeState;
   getClient: () => JiraClient;
   disabledActions: readonly string[];
+  // The bundled skill, loaded once at startup (see loadJiraSkills).
+  skills?: { attach(mcp: McpServer): void };
 }
 
 export function createJiraServer(opts: JiraServerOptions): McpServer {
@@ -97,7 +102,23 @@ export function createJiraServer(opts: JiraServerOptions): McpServer {
     );
   }
 
+  // Serves skills/jira over the MCP skills extension: skills/list,
+  // skill:// reads, and the capability, beside the jira:// resources.
+  opts.skills?.attach(mcp);
+
   return mcp;
+}
+
+// Loads skills/ once. The catalog is attached to every server the
+// factory builds. A broken skill directory shouldn't stop the server,
+// so failures are logged and the server runs without skills.
+export async function loadJiraSkills(): Promise<{ attach(mcp: McpServer): void } | undefined> {
+  try {
+    return await loadSkills(SKILLS_DIR, { cacheHint: { ttlMs: 60 * 60 * 1000, cacheScope: "public" } });
+  } catch (error) {
+    console.error(`ultra-jira-mcp: skills not served: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
 }
 
 // --- Response helpers --------------------------------------------------

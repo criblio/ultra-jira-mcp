@@ -7,7 +7,7 @@ import { getConfig, getServerConfig } from "./config.js";
 import { JiraClient } from "./auth/jira-client.js";
 import { getV2Tools } from "./tools/v2/index.js";
 import { bootCodeApi } from "./codeapi/boot.js";
-import { createJiraServer, type ModeState } from "./server.js";
+import { createJiraServer, loadJiraSkills, type ModeState } from "./server.js";
 import { parseHttpPort, startJiraHttpServer } from "./http-server.js";
 
 // --- Lifecycle --------------------------------------------------------
@@ -39,11 +39,13 @@ async function main() {
   }
   // The SDK builds a server per connection (and one for a discarded
   // server/discover probe); the client and bridge above are shared.
+  const skills = await loadJiraSkills();
   const createServer = () =>
     createJiraServer({
       modeState,
       getClient: () => client,
       disabledActions: jiraConfig.toolFilter.disabledActions,
+      skills,
     });
 
   // Surface the active filter on stderr so users can confirm their
