@@ -162,7 +162,7 @@ describe("jira-cli", () => {
     // off to other Jira clients.
     const r = await runCli(["issue.get", "--issueIdOrKey=ABC-1"]);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("NotConnected: No JIRA_MCP_SOCKET is set");
+    expect(r.stderr).toContain("NotConnected: No running jira MCP server was found for this session");
     expect(r.stderr).toContain("missing JIRA_HOST, JIRA_EMAIL, JIRA_API_TOKEN");
     expect(r.stderr).toContain("jira_code_api");
     expect(r.stderr.indexOf("jira_code_api")).toBeLessThan(r.stderr.indexOf("standalone use"));
@@ -182,8 +182,10 @@ describe("jira-cli", () => {
       JIRA_MCP_SOCKET: "/tmp/jira-mcp-test-no-such-dir/ipc.sock",
     });
     expect(r.code).toBe(1);
+    // The toolkit's CLI handles this now: with discovery off (vitest
+    // env) there's no running server to fall back to.
     expect(r.stderr).toContain("points at /tmp/jira-mcp-test-no-such-dir/ipc.sock, which no longer exists");
-    expect(r.stderr).toContain("Call the jira_code_api tool again");
+    expect(r.stderr).toContain("call its jira_code_api tool");
     expect(r.stderr).not.toContain("SocketError");
   });
 

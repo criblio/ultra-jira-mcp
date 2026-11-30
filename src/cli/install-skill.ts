@@ -43,11 +43,11 @@ description: >-
 Query Jira from the shell with \`jira-cli\`. It reaches Jira one of two ways:
 
 - **Through the jira MCP server**, when it is connected in this session
-  (it exposes a \`jira_code_api\` tool). Call that tool once: it returns
-  the CLI path and a socket address. Prefix every command with
-  \`JIRA_MCP_SOCKET=<socketAddress>\`; each shell command starts fresh, so
-  the prefix does not carry over. If a command says the socket no longer
-  exists, the server restarted: call \`jira_code_api\` again.
+  (it exposes a \`jira_code_api\` tool). Call that tool once for the CLI
+  path. \`jira-cli\` finds the running server by itself, including after
+  a restart; \`jira-cli status\` shows how it would connect. If it reports
+  that no server was found, prefix commands with the
+  \`JIRA_MCP_SOCKET=<socketAddress>\` the tool returned.
 - **Standalone**, with credentials in the environment (see Credentials):
 
   \`\`\`bash
@@ -117,10 +117,10 @@ Standalone mode reads \`JIRA_HOST\`, \`JIRA_EMAIL\`, and \`JIRA_API_TOKEN\`
 from its own environment (or a \`.env.local\` in the cwd). The agent never
 sees these; never put them on the command line.
 
-If a call fails with "No JIRA_MCP_SOCKET is set, and direct mode is
-missing ...": when the jira MCP server is connected, call
-\`jira_code_api\` and rerun with the socket prefix. Only when there is no
-jira MCP server, ask the user to set the variables.
+If a call fails with "No running jira MCP server was found for this
+session ...": when the jira MCP server is connected, call
+\`jira_code_api\` and rerun with the socket prefix it returns. Only when
+there is no jira MCP server, ask the user to set the variables.
 
 ## Disabled actions
 
