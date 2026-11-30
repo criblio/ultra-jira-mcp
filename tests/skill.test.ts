@@ -30,7 +30,12 @@ describe("skills/jira", () => {
       "references/writing.md",
     ]);
     expect(
-      checkSkillAgainstManifest(skill, operations, { cliName: "jira-cli", metaCommands: ["install-skill", "status"] }),
+      checkSkillAgainstManifest(skill, operations, {
+        cliName: "jira-cli",
+        metaCommands: ["install-skill", "status"],
+        // Accepted by every operation; carries the user's confirmation.
+        globalFlags: ["help", "confirm-token"],
+      }),
     ).toEqual([]);
   });
 

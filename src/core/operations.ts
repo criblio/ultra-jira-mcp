@@ -63,6 +63,8 @@ export const operations: Manifest = [
     description: "Delete an issue.",
     verb: "DELETE",
     pathTemplate: "/issue/{issueIdOrKey}",
+    // Confirmed by typing the key back, when on JIRA_CONFIRM_ACTIONS.
+    confirm: { typeToConfirm: "issueIdOrKey" },
     params: [
       { name: "issueIdOrKey", role: "path", required: true },
       { name: "deleteSubtasks", role: "query" },
@@ -317,6 +319,8 @@ export const operations: Manifest = [
     description: "Delete a project.",
     verb: "DELETE",
     pathTemplate: "/project/{projectIdOrKey}",
+    // Confirmed by typing the key back, when on JIRA_CONFIRM_ACTIONS.
+    confirm: { typeToConfirm: "projectIdOrKey" },
     params: [{ name: "projectIdOrKey", role: "path", required: true }],
   },
   {

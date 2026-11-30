@@ -26,7 +26,9 @@ import { publishBridgeAddress, type DiscoveryOpts } from "ultra-mcp-toolkit/brid
 
 import { SOCKET_ENV } from "../cli/connection.js";
 import { startBridge, type BridgeServer } from "./bridge.js";
-import type { CodeApiToolContext } from "./tool.js";
+import type { ConfirmTokens } from "ultra-mcp-toolkit/confirm";
+
+import { JIRA_CODE_API_TOOL_NAME, type CodeApiToolContext } from "./tool.js";
 
 // Resolves to build/cli/index.js at runtime. This module compiles to
 // build/codeapi/boot.js, so "../cli/index.js" lands at build/cli/index.js.
@@ -48,6 +50,9 @@ export interface BootCodeApiOpts {
   // bridge dispatch. Without this, an op disabled in classic mode
   // would still be reachable when a user opts into code-api.
   disabledActions?: readonly string[];
+  // Operations the bridge refuses without a confirm token, and the
+  // token store shared with the jira_code_api tool's confirm action.
+  confirm?: { actions: readonly string[]; tokens: ConfirmTokens };
   // Override hook for tests. Production callers leave this unset.
   cliPath?: string;
   // Discovery overrides for tests, or false to skip publishing. The
@@ -75,6 +80,9 @@ export async function bootCodeApi(
     manifest: operations,
     client: opts.client,
     disabledActions: opts.disabledActions,
+    ...(opts.confirm && opts.confirm.actions.length > 0
+      ? { confirm: { ...opts.confirm, toolName: JIRA_CODE_API_TOOL_NAME } }
+      : {}),
   });
 
   // Children of this process inherit the variable. Host shells

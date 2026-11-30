@@ -75,6 +75,25 @@ Then set them in `fields` like any other key, e.g. `"customfield_10016": 3`.
 jira-cli issueLink.create --type='{"name": "Blocks"}' --inwardIssue='{"key": "PROJ-1"}' --outwardIssue='{"key": "PROJ-2"}'
 ```
 
+## Delete
+
+Deletes and removals ask the user first (`JIRA_CONFIRM_ACTIONS`). Through
+`jira-cli`, the first attempt fails with `ConfirmationRequired` and says
+what to call:
+
+1. Call the `jira_code_api` tool with
+   `{"confirm": {"operation": "issue.delete", "args": {"issueIdOrKey": "PROJ-123"}}}`.
+   It asks the user (for `issue.delete`, they type the key back) and
+   returns a `confirmToken`.
+2. Rerun the same command with the token. It works once, for those exact
+   arguments, within 5 minutes:
+
+```bash
+jira-cli issue.delete --issueIdOrKey=PROJ-123 --confirm-token=<confirmToken>
+```
+
+If the user declines, don't retry unless they ask.
+
 ## Attach a file
 
 The server reads the file from disk, so pass a local path:

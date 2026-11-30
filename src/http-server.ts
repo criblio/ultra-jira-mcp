@@ -57,6 +57,7 @@ export async function startJiraHttpServer(
         getClient: () => client,
         disabledActions,
         skills,
+        confirm: { actions: base.toolFilter.confirmActions ?? [] },
       });
     },
     banner: `Jira MCP server running on streamable HTTP (mode=classic, tools=${tools.length})`,
