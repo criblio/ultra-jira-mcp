@@ -65,8 +65,8 @@ export function buildCodeApiToolResponse(
   // reason to suspect that. `node <path>` works either way.
   const cmd = `node ${ctx.cliPath}`;
   const usage = [
-    `# JIRA_MCP_SOCKET prefix is load-bearing — child shells don't`,
-    `# inherit the MCP server's env.`,
+    `# The prefix is optional when jira-cli can find this server itself`,
+    `# (\`${cmd} status\` shows it); keep it if that reports no server.`,
     `JIRA_MCP_SOCKET=${ctx.socketAddress} \\`,
     `  ${cmd} issue.get --issueIdOrKey=PROJ-1`,
     `# stdout: trimmed summary as JSON, then a final \`ref: /path\` line`,

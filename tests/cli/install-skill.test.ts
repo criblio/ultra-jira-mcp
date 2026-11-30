@@ -101,7 +101,8 @@ describe("installSkill", () => {
     // paragraph as "you have no Jira access" and switched tools.
     expect(SKILL_CONTENT).toContain("jira_code_api");
     expect(SKILL_CONTENT).toContain("JIRA_MCP_SOCKET=<socketAddress>");
-    expect(SKILL_CONTENT).toContain("No JIRA_MCP_SOCKET is set, and direct mode is");
+    expect(SKILL_CONTENT).toContain("No running jira MCP server was found for this");
+    expect(SKILL_CONTENT).toContain("jira-cli status");
     // issue.create takes --fields; --summary/--projectKey/--issueType
     // don't exist and the CLI rejects unknown flags (#301).
     expect(SKILL_CONTENT).toContain("jira-cli issue.create --fields=@/tmp/issue.json");
