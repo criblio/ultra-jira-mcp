@@ -316,7 +316,7 @@ The same `jira-cli` binary works without an MCP server. Set `JIRA_HOST` / `JIRA_
 export JIRA_HOST=https://yourcompany.atlassian.net
 export JIRA_EMAIL=you@example.com
 export JIRA_API_TOKEN=...
-npx -y -p github:scottlepp/jira-mcp#codeapi jira-cli issue.get --issueIdOrKey=PROJ-1
+npx -y -p github:criblio/ultra-jira-mcp jira-cli issue.get --issueIdOrKey=PROJ-1
 ```
 
 The CLI auto-selects between bridge mode (`JIRA_MCP_SOCKET` set, talks to a running server) and direct mode (no socket, builds a JiraClient in-process and hits Jira itself). Same trim + ref behaviour either way; credentials never leave the CLI's own `process.env`, so the agent never sees them.

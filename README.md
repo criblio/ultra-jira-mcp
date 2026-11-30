@@ -239,7 +239,7 @@ The same `jira-cli` binary works without an MCP server. Set `JIRA_HOST` / `JIRA_
 export JIRA_HOST=https://yourcompany.atlassian.net
 export JIRA_EMAIL=you@example.com
 export JIRA_API_TOKEN=...
-npx -y -p github:scottlepp/ultra-jira-mcp#codeapi jira-cli issue.get --issueIdOrKey=PROJ-1
+npx -y -p github:criblio/ultra-jira-mcp jira-cli issue.get --issueIdOrKey=PROJ-1
 ```
 
 The CLI auto-selects between **bridge mode** (`JIRA_MCP_SOCKET` set, talks to a running server) and **direct mode** (no socket, builds a `JiraClient` in-process). Same trim + ref output either way; credentials never leave the CLI's `process.env`, so they don't enter the agent's context.
@@ -247,7 +247,7 @@ The CLI auto-selects between **bridge mode** (`JIRA_MCP_SOCKET` set, talks to a 
 For Claude Code users, install the skill once so the agent discovers the CLI on its own:
 
 ```bash
-npx -y -p github:scottlepp/ultra-jira-mcp#codeapi jira-cli install-skill
+npx -y -p github:criblio/ultra-jira-mcp jira-cli install-skill
 ```
 
 This writes `~/.claude/skills/jira/SKILL.md`. The skill loads on demand whenever the user mentions Jira and teaches the agent the canonical invocation, common operations, and `--help` discovery. Re-run with `--force` to update; `--print` dumps the rendered SKILL.md to stdout without writing.

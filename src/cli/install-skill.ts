@@ -40,11 +40,22 @@ description: >-
 ---
 # Jira CLI
 
-Query Jira from the shell via \`jira-cli\`. Run it with \`npx\`:
+Query Jira from the shell with \`jira-cli\`. It reaches Jira one of two ways:
 
-\`\`\`bash
-npx -y -p github:scottlepp/ultra-jira-mcp#codeapi jira-cli <op> [--flag=value ...]
-\`\`\`
+- **Through the jira MCP server**, when it is connected in this session
+  (it exposes a \`jira_code_api\` tool). Call that tool once: it returns
+  the CLI path and a socket address. Prefix every command with
+  \`JIRA_MCP_SOCKET=<socketAddress>\`; each shell command starts fresh, so
+  the prefix does not carry over. If a command says the socket no longer
+  exists, the server restarted: call \`jira_code_api\` again.
+- **Standalone**, with credentials in the environment (see Credentials):
+
+  \`\`\`bash
+  npx -y -p github:criblio/ultra-jira-mcp jira-cli <op> [--flag=value ...]
+  \`\`\`
+
+When a call fails, read its error before reaching for a different Jira
+client: it says whether the socket or the credentials are missing.
 
 ## First call in a session
 
@@ -58,7 +69,31 @@ For a specific operation's flags: \`jira-cli <op> --help\`.
 - \`issue.get --issueIdOrKey=KEY-123\` — fetch one ticket
 - \`search.issues --jql='project = PROJ ORDER BY updated DESC' --fields=summary,status --maxResults=10\` — JQL search
 - \`comment.list --issueIdOrKey=KEY-123 --maxResults=100\` — list comments
-- \`issue.create --summary='...' --projectKey=PROJ --issueType=Task\` — create a ticket
+- \`comment.add --issueIdOrKey=KEY-123 --body='Markdown is fine here.'\` — add a comment
+- \`issue.create --fields=@/tmp/issue.json\` — create a ticket (see below)
+
+## Creating and updating tickets
+
+\`issue.create\` and \`issue.update\` take Jira's \`fields\` object. Write it
+to a file and pass \`--fields=@<path>\`; the file's JSON is parsed.
+\`description\` and comment \`body\` accept markdown, which is converted to
+Atlassian Document Format for you. Use a quoted heredoc (\`<<'EOF'\`) so
+the shell leaves \`$\`, backticks, and \`!\` alone:
+
+\`\`\`bash
+cat > /tmp/issue.json <<'EOF'
+{
+  "project": { "key": "PROJ" },
+  "issuetype": { "name": "Task" },
+  "summary": "Short summary",
+  "description": "What and why, in **markdown**.\\n\\n- first point\\n- second point"
+}
+EOF
+jira-cli issue.create --fields=@/tmp/issue.json
+\`\`\`
+
+Add \`"parent": { "key": "EPIC-1" }\` to put the ticket under an epic. The
+summary printed on success includes the new ticket's \`key\`.
 
 ## Subtasks
 
@@ -78,11 +113,14 @@ Every successful call prints:
 
 ## Credentials
 
-The CLI reads \`JIRA_HOST\`, \`JIRA_EMAIL\`, and \`JIRA_API_TOKEN\` from its
-own environment (or a \`.env.local\` in the cwd). The agent never sees
-these — the user exports them in their shell once. If a call fails with
-"Missing required environment variables", ask the user to set them; do
-not put them on the command line.
+Standalone mode reads \`JIRA_HOST\`, \`JIRA_EMAIL\`, and \`JIRA_API_TOKEN\`
+from its own environment (or a \`.env.local\` in the cwd). The agent never
+sees these; never put them on the command line.
+
+If a call fails with "No JIRA_MCP_SOCKET is set, and direct mode is
+missing ...": when the jira MCP server is connected, call
+\`jira_code_api\` and rerun with the socket prefix. Only when there is no
+jira MCP server, ask the user to set the variables.
 
 ## Disabled actions
 
