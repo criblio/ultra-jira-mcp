@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "ai": "^6.0.317",
-    "@ai-sdk/google": "^3.0.139",
+    "@ai-sdk/google": "^4.0.128",
     "@ai-sdk/groq": "^3.0.79",
     "@ai-sdk/deepseek": "^2.0.77",
     "@ai-sdk/openai": "^3.0.134",
