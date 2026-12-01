@@ -39,7 +39,7 @@
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "marked": "^18.0.3",
     "ultra-mcp-toolkit": "github:criblio/ultra-mcp-toolkit#c7939d19cd502c76fa7243a38bfdcce075ffe5e5",
     "undici": "^8.2.0",
