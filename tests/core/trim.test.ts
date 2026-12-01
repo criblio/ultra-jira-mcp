@@ -6,6 +6,7 @@ import {
   commentSummary,
   issueSummary,
   paginatedListSummary,
+  personSummary,
   projectSummary,
   searchSummary,
   userSummary,
@@ -57,6 +58,60 @@ describe("userSummary", () => {
       emailAddress: "ada@example.com",
       active: true,
     });
+  });
+});
+
+// Issue, comment, and search summaries embed people without their
+// email (#307); the user lookups above keep it.
+describe("embedded people", () => {
+  const ada: JiraUser = {
+    accountId: "1",
+    displayName: "Ada Lovelace",
+    emailAddress: "ada@example.com",
+    active: true,
+  };
+
+  it("personSummary drops the email", () => {
+    expect(personSummary(ada)).toEqual({ accountId: "1", displayName: "Ada Lovelace", active: true });
+    expect(personSummary(null)).toBeNull();
+  });
+
+  it("issue, comment, and search summaries carry no email", () => {
+    const issue = {
+      id: "10",
+      key: "PROJ-1",
+      fields: {
+        summary: "s",
+        status: { name: "Open" },
+        issuetype: { name: "Task" },
+        assignee: ada,
+        reporter: ada,
+        created: "2026-01-01T00:00:00.000Z",
+        updated: "2026-01-01T00:00:00.000Z",
+        comment: {
+          comments: [{ id: "c1", author: ada, body: adfDoc("hi"), created: "x", updated: "x" }],
+          total: 1,
+        },
+      },
+    } as unknown as JiraIssue;
+    const search = { issues: [issue], total: 1 } as unknown as JiraSearchResult;
+    const comment = { id: "c1", author: ada, body: adfDoc("hi"), created: "x", updated: "x" } as JiraComment;
+
+    for (const out of [issueSummary(issue), searchSummary(search), commentSummary(comment)]) {
+      const text = JSON.stringify(out);
+      expect(text).not.toContain("ada@example.com");
+      expect(text).not.toContain("emailAddress");
+      expect(text).toContain("Ada Lovelace");
+    }
+  });
+});
+
+describe("searchSummary without fields", () => {
+  it("doesn't crash when /search/jql returns bare ids", () => {
+    const r = { issues: [{ id: "10", key: "PROJ-1" }], isLast: true } as unknown as JiraSearchResult;
+    expect(searchSummary(r).issues).toEqual([
+      { key: "PROJ-1", summary: undefined, status: undefined, assignee: null, priority: undefined, updated: undefined },
+    ]);
   });
 });
 

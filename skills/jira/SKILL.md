@@ -24,8 +24,10 @@ client: it says whether the server or the credentials are missing.
 
 ## First call in a session
 
-Run `jira-cli --help` once to see every operation; the list doesn't change
-between calls. For one operation's flags: `jira-cli <op> --help`.
+Run `jira-cli --help` once: it lists the categories (issue, search,
+comment, sprint, ...) with their operation names, and doesn't change
+between calls. `jira-cli issue --help` describes one category's
+operations, and `jira-cli <op> --help` shows an operation's flags.
 
 ## Common operations
 
@@ -47,8 +49,15 @@ Load a reference when the task needs it:
 
 Every successful call prints a trimmed summary as JSON (key, summary,
 status, description, and so on), then a final line `ref: /path/to/full.json`
-pointing at the complete Jira response on disk. The summary is usually
-enough; for anything else, see references/refs.md before reading the file.
+pointing at the complete Jira response on disk. When you need only a few
+fields, ask for them:
+
+```bash
+jira-cli issue.get --issueIdOrKey=KEY-123 --select=key,status,assignee.displayName
+```
+
+`--select-from=ref` selects from the full response instead of the summary.
+For anything else, see references/refs.md before reading the file.
 
 ## Credentials
 

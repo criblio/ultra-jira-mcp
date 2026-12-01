@@ -119,14 +119,26 @@ function runCli(
 // --- Tests -----------------------------------------------------------
 
 describe("jira-cli", () => {
-  it("--help prints the operation listing", async () => {
+  it("--help lists categories with their op names", async () => {
     const r = await runCli(["--help"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("jira-cli");
-    expect(r.stdout).toContain("Operations:");
-    // Spot-check a few well-known ops are in the listing.
-    expect(r.stdout).toContain("issue.get");
-    expect(r.stdout).toContain("search.issues");
+    expect(r.stdout).toContain("jira-cli <category> --help");
+    expect(r.stdout).toMatch(/^ {2}issue +get, create, update, delete/m);
+    expect(r.stdout).toMatch(/^ {2}search +issues/m);
+    // Descriptions wait for `<category> --help`; that's the saving.
+    expect(r.stdout).not.toContain("Operations:");
+    expect(r.stdout.length).toBeLessThan(3000);
+  });
+
+  it("<category> --help and --help --all list operations", async () => {
+    const cat = await runCli(["issue", "--help"]);
+    expect(cat.code).toBe(0);
+    expect(cat.stdout).toMatch(/issue\.get +\S/);
+    expect(cat.stdout).not.toContain("search.issues");
+    const all = await runCli(["--help", "--all"]);
+    expect(all.stdout).toContain("Operations:");
+    expect(all.stdout).toContain("issue.get");
+    expect(all.stdout).toContain("search.issues");
   });
 
   it("<op> --help prints that op's parameters", async () => {
