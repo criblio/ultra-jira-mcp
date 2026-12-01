@@ -1,12 +1,16 @@
 {
   "name": "ultra-jira-mcp",
-  "version": "2.11.0",
+  "version": "2.11.1",
   "description": "MCP server for Jira Cloud - provides AI models with full access to Jira functionality",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/criblio/ultra-jira-mcp.git"
+  },
   "type": "module",
   "bin": {
-    "ultra-jira-mcp": "./build/index.js",
-    "jira-mcp": "./build/index.js",
-    "jira-cli": "./build/cli/index.js"
+    "ultra-jira-mcp": "build/index.js",
+    "jira-mcp": "build/index.js",
+    "jira-cli": "build/cli/index.js"
   },
   "main": "./build/index.js",
   "files": [
