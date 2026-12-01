@@ -234,6 +234,8 @@ Discovery: `node <cli-path> --help` lists the categories with their operation na
 
 `--select=key,status,assignee.displayName` prints only those fields of the summary; `--select-from=ref` selects from the full response instead. People in issue, comment, and search summaries carry `accountId` and `displayName` but not their email; the `user.*` lookups and the full response still have it.
 
+For several calls, import the script module (`module` in the `jira_code_api` response, `build/script.js` in the package): `call(op, args)` resolves to the same `{ summary, ref }` from one Node process, so loops and joins skip a CLI startup per call. Ten parallel `issue.get` calls took 0.46 s, against 3.5 s as ten `jira-cli` runs.
+
 Stays as `classic` by default because tool-only MCP clients (no shell access) can't drive `jira-cli`. See [docs/MIGRATION.md](docs/MIGRATION.md#code-api-mode) for the full flow.
 
 ### Standalone CLI (no MCP server)
