@@ -15,9 +15,10 @@ Most Jira MCP servers wrap the REST API one endpoint per tool and pass raw respo
 - **Full responses are never lost** — they're written to a session-scoped temp dir and referenced by path. The agent reads the trimmed summary by default and `cat`s the full payload only when it actually needs the detail.
 - **ADF flattening built in.** Atlassian Document Format trees become plain text on the way out, so a 500-byte comment doesn't arrive as a 4 KB nested AST.
 - **Works as a standalone CLI too.** The same `jira-cli` binary runs without any MCP server in the picture — drop it in a script, a CI job, or a non-MCP agent framework.
+- **Deletes ask first.** Hosts grant permissions per tool, so allowing `jira_issue` (or `jira-cli`) allows its deletes too. By default the server asks you to confirm every delete and removal through the client's prompt (`JIRA_CONFIRM_ACTIONS`); in code-api mode the CLI gets a one-time `--confirm-token` after you agree.
 - **Tool surface you can prune.** `JIRA_ENABLED_CATEGORIES` and `JIRA_DISABLED_ACTIONS` let you whitelist only the operations your agent should see (and *block* destructive ones like `issue.delete` at the dispatch layer, not just hide them from the schema).
 - **Covers REST v3 and Agile API 1.0.** Issues, comments, worklogs, attachments, users, projects, **boards, sprints, epics**, filters, links, watchers/votes, fields, groups. Not just CRUD on issues.
-- **Ships a Claude Code skill.** One command (`jira-cli install-skill`) drops a SKILL.md under `~/.claude/skills/jira/` so any future Claude Code session discovers the CLI on demand whenever the user mentions Jira.
+- **Ships a Claude Code skill.** The server serves `skills/jira` over the MCP skills extension, so Claude Code loads it on demand from the server itself; `jira-cli install-skill` writes the same files under `~/.claude/skills/jira/` for hosts that can't load skills from servers.
 
 If you're building anything beyond a demo — an agent that lives in a Slack channel triaging incoming tickets, a sprint-planning assistant that reads three boards, a release-notes drafter that scans a JQL filter — the per-call savings dominate every conversation longer than a handful of calls.
 
@@ -59,6 +60,7 @@ Set these environment variables on the server process. With Claude Desktop or Cl
 | `JIRA_TOOL_MODE` | `"classic"` (default — 16 consolidated tools) or `"code-api"` (one tool, agent drives via the bundled `jira-cli` shell binary) | No |
 | `JIRA_ENABLED_CATEGORIES` | Comma-separated category whitelist. Empty = all 16 categories enabled. | No |
 | `JIRA_DISABLED_ACTIONS` | Comma-separated `category.action` blacklist. Enforced at the dispatch layer in **both** modes. | No |
+| `JIRA_CONFIRM_ACTIONS` | Operations that ask the user before running. Unset: the 11 deletes and removals (`issue.delete`, `project.delete`, `comment.delete`, …). An explicit list replaces that; empty turns confirmation off. Clients that can't show a prompt run the operation as before. `issue.delete` and `project.delete` ask you to type the key back. | No |
 
 ### Claude Desktop / Claude Code setup
 
@@ -245,13 +247,15 @@ npx -y -p github:criblio/ultra-jira-mcp jira-cli issue.get --issueIdOrKey=PROJ-1
 
 The CLI auto-selects between **bridge mode** (`JIRA_MCP_SOCKET` set, talks to a running server) and **direct mode** (no socket, builds a `JiraClient` in-process). Same trim + ref output either way; credentials never leave the CLI's `process.env`, so they don't enter the agent's context.
 
-For Claude Code users, install the skill once so the agent discovers the CLI on its own:
+The server serves its skill (`skills/jira`: `SKILL.md` plus references for writing tickets, JQL, and reading full responses) over the MCP skills extension. Clients that support it, such as Claude Code, load it from the server on demand, always matching the running version.
+
+For hosts that can't load skills from servers (`claude -p`, the Agent SDK, other agents), install the same files once:
 
 ```bash
 npx -y -p github:criblio/ultra-jira-mcp jira-cli install-skill
 ```
 
-This writes `~/.claude/skills/jira/SKILL.md`. The skill loads on demand whenever the user mentions Jira and teaches the agent the canonical invocation, common operations, and `--help` discovery. Re-run with `--force` to update; `--print` dumps the rendered SKILL.md to stdout without writing.
+This writes `~/.claude/skills/jira/`. `--check` reports whether an installed copy is out of date (exit 1), `--force` updates it, and `--print` dumps the files without writing. If your client loads the skill from the server, remove an installed copy so the agent doesn't see two.
 
 ## Resources
 

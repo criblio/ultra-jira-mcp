@@ -15,7 +15,7 @@ import { closeHttpPool } from "ultra-mcp-toolkit/transport";
 
 import { JiraClient } from "./auth/jira-client.js";
 import { withCredentials, type JiraServerConfig } from "./config.js";
-import { createJiraServer } from "./server.js";
+import { createJiraServer, loadJiraSkills } from "./server.js";
 import { getV2Tools } from "./tools/v2/index.js";
 
 export const EMAIL_HEADER = "jira-email";
@@ -39,6 +39,7 @@ export async function startJiraHttpServer(
   }
   const tools = getV2Tools(base.toolFilter);
   const disabledActions = base.toolFilter.disabledActions;
+  const skills = await loadJiraSkills();
 
   return startHttpServer({
     host: opts.host,
@@ -55,6 +56,8 @@ export async function startJiraHttpServer(
         modeState: { mode: "classic", tools },
         getClient: () => client,
         disabledActions,
+        skills,
+        confirm: { actions: base.toolFilter.confirmActions ?? [] },
       });
     },
     banner: `Jira MCP server running on streamable HTTP (mode=classic, tools=${tools.length})`,

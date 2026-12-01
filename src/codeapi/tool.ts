@@ -41,6 +41,9 @@ const { definition } = createCodeApiTool({
   cliBinaryName: "jira-cli",
   socketEnvVar: "JIRA_MCP_SOCKET",
   description: JIRA_CODE_API_TOOL_DESCRIPTION,
+  // `{ confirm: { operation, args } }` for operations on
+  // JIRA_CONFIRM_ACTIONS, which the bridge refuses without a token.
+  confirm: true,
 });
 
 export const jiraCodeApiToolDefinition = definition;
