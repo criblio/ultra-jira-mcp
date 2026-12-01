@@ -298,7 +298,7 @@ JIRA_MCP_SOCKET=/tmp/jira-mcp/${session}/ipc.sock \
 # `cat` the ref file when the summary leaves out detail you need.
 ```
 
-Discovery is built in: `node <cli-path> --help` lists every operation, and `node <cli-path> <op> --help` shows one operation's flags.
+Discovery is built in: `node <cli-path> --help` lists categories, `node <cli-path> <category> --help` that category's operations, `--help --all` every operation, and `node <cli-path> <op> --help` one operation's flags.
 
 Earlier v2 alphas shipped a directory of pre-built TypeScript stubs the agent imported via `npx tsx -e '...'`. That shape kept tripping on tsx runtime quirks (top-level await under CJS; `.js` → `.ts` resolver skipping paths under `/node_modules/`). The CLI handoff collapses Bash → npx → tsx → esbuild → node → import resolution → IPC down to Bash → binary → IPC, which is the same call surface every other shell tool the agent uses already has.
 

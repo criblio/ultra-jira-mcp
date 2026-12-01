@@ -1,6 +1,6 @@
 {
   "name": "ultra-jira-mcp",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "MCP server for Jira Cloud - provides AI models with full access to Jira functionality",
   "type": "module",
   "bin": {
@@ -41,7 +41,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "dotenv": "^18.0.10",
     "marked": "^18.0.3",
-    "ultra-mcp-toolkit": "github:criblio/ultra-mcp-toolkit#c7939d19cd502c76fa7243a38bfdcce075ffe5e5",
+    "ultra-mcp-toolkit": "github:criblio/ultra-mcp-toolkit#a2e535f8da564cb6efe0fdfea3e8eaf4ae4706f9",
     "undici": "^8.2.0",
     "zod": "^4.4.3"
   },

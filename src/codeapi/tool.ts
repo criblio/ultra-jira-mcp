@@ -60,7 +60,8 @@ export function buildCodeApiToolResponse(
   // sessions burned 4-5 calls guessing at the wrong endpoint names
   // ("searchAndReconsileIssuesUsingJql") and wrong subtask
   // strategies ("issueLinkType = has subtask"). `jira-cli --help`
-  // lists every operation; `jira-cli <op> --help` lists its flags.
+  // lists categories, `<category> --help` their operations, and
+  // `<op> --help` an operation's flags.
   // We prefix invocations with `node` rather than relying on the
   // shebang + exec bit. `npm install` sets the exec bit when wiring
   // `bin` entries, but a freshly-built local checkout (the common
@@ -73,9 +74,10 @@ export function buildCodeApiToolResponse(
     `JIRA_MCP_SOCKET=${ctx.socketAddress} \\`,
     `  ${cmd} issue.get --issueIdOrKey=PROJ-1`,
     `# stdout: trimmed summary as JSON, then a final \`ref: /path\` line`,
-    `# pointing at the full response on disk (\`cat\` it for detail).`,
-    `# Discovery: \`${cmd} --help\` lists ops;`,
-    `# \`${cmd} <op> --help\` lists flags.`,
+    `# pointing at the full response on disk. --select=key,status`,
+    `# prints just those (--select-from=ref: from the full response).`,
+    `# Discovery: \`${cmd} --help\` lists categories;`,
+    `# \`<category> --help\` lists ops; \`<op> --help\` lists flags.`,
     `# Subtasks: use \`parent = KEY\` JQL on search.issues, not "has subtask".`,
   ].join("\n");
 

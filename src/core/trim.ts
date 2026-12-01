@@ -29,6 +29,8 @@ export interface UserSummary {
   active?: boolean;
 }
 
+// For the user lookups (user.get, user.search, user.myself), where the
+// email may be the point of the call.
 export const userSummary = (u: JiraUser | null | undefined): UserSummary | null => {
   if (!u) return null;
   return {
@@ -39,11 +41,22 @@ export const userSummary = (u: JiraUser | null | undefined): UserSummary | null 
   };
 };
 
+// People embedded in issues, comments, and search rows. No email: the
+// agent needs accountId to assign or mention and displayName to talk
+// about someone, and every read would otherwise put addresses in
+// context. The full response still has it.
+export type PersonSummary = Omit<UserSummary, "emailAddress">;
+
+export const personSummary = (u: JiraUser | null | undefined): PersonSummary | null => {
+  if (!u) return null;
+  return { accountId: u.accountId, displayName: u.displayName, active: u.active };
+};
+
 // --- Comment ------------------------------------------------------------
 
 export interface CommentSummary {
   id: string;
-  author: UserSummary | null;
+  author: PersonSummary | null;
   created: string;
   updated: string;
   body: string;
@@ -51,7 +64,7 @@ export interface CommentSummary {
 
 export const commentSummary = (c: JiraComment): CommentSummary => ({
   id: c.id,
-  author: userSummary(c.author),
+  author: personSummary(c.author),
   created: c.created,
   updated: c.updated,
   body: adfToPlainText(c.body),
@@ -121,8 +134,8 @@ export interface IssueSummary {
   id: string;
   summary: string;
   status?: string;
-  assignee: UserSummary | null;
-  reporter: UserSummary | null;
+  assignee: PersonSummary | null;
+  reporter: PersonSummary | null;
   priority?: string;
   labels: string[];
   created?: string;
@@ -175,8 +188,8 @@ export const issueSummary = (i: JiraIssue): IssueSummary => {
     id: i.id,
     summary: i.fields.summary,
     status: i.fields.status?.name,
-    assignee: userSummary(i.fields.assignee),
-    reporter: userSummary(i.fields.reporter),
+    assignee: personSummary(i.fields.assignee),
+    reporter: personSummary(i.fields.reporter),
     priority: i.fields.priority?.name,
     labels: i.fields.labels ?? [],
     created: i.fields.created,
@@ -241,13 +254,15 @@ export const searchSummary = (
   maxResults: r.maxResults,
   isLast: r.isLast,
   nextPageToken: r.nextPageToken,
+  // /search/jql returns only ids (no `fields`) unless --fields asks
+  // for some.
   issues: (r.issues ?? []).map((i) => ({
     key: i.key,
-    summary: i.fields.summary,
-    status: i.fields.status?.name,
-    assignee: userSummary(i.fields.assignee),
-    priority: i.fields.priority?.name,
-    updated: i.fields.updated,
+    summary: i.fields?.summary,
+    status: i.fields?.status?.name,
+    assignee: personSummary(i.fields?.assignee),
+    priority: i.fields?.priority?.name,
+    updated: i.fields?.updated,
   })),
 });
 

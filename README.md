@@ -227,10 +227,12 @@ Set `JIRA_TOOL_MODE=code-api` to expose a single MCP tool, `jira_code_api`. Call
 JIRA_MCP_SOCKET=/tmp/jira-mcp/${session}/ipc.sock \
   node <cli-path> issue.get --issueIdOrKey=PROJ-1
 # stdout: trimmed summary as JSON, then a final `ref: /path` line
-# pointing at the full response on disk (`cat` it for detail).
+# pointing at the full response on disk.
 ```
 
-Discovery: `node <cli-path> --help` lists every operation; `node <cli-path> <op> --help` lists its flags.
+Discovery: `node <cli-path> --help` lists the categories with their operation names (2.3 KB; `--help --all` is the full 7.8 KB listing), `<category> --help` describes a category's operations, and `<op> --help` lists an operation's flags.
+
+`--select=key,status,assignee.displayName` prints only those fields of the summary; `--select-from=ref` selects from the full response instead. People in issue, comment, and search summaries carry `accountId` and `displayName` but not their email; the `user.*` lookups and the full response still have it.
 
 Stays as `classic` by default because tool-only MCP clients (no shell access) can't drive `jira-cli`. See [docs/MIGRATION.md](docs/MIGRATION.md#code-api-mode) for the full flow.
 
