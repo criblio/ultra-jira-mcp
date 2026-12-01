@@ -2,8 +2,9 @@ name: Release
 
 # A merge to main that sets package.json to a version with no v<version> tag
 # yet publishes GitHub release v<version> on that commit, with notes
-# generated from the merged PRs. Merges that keep the version publish
-# nothing, so the PR author picks the version by bumping package.json.
+# generated from the merged PRs, then publishes that commit to npm. Merges
+# that keep the version publish nothing new, so the PR author picks the
+# version by bumping package.json.
 #
 # Versions must be plain MAJOR.MINOR.PATCH without leading zeros. The tag
 # comparison is a numeric `sort -V`, which doesn't order prerelease or build
@@ -14,10 +15,16 @@ name: Release
 # version would publish nothing, and a lower one would become "latest".
 #
 # The release is tagged on the main commit that introduced the version, not on
-# the commit that triggered the run. So a run for a later merge that kept the
-# version tags the same commit, and still publishes it if the run for the bump
-# failed. There is no concurrency group on purpose: GitHub cancels a waiting
-# run when a newer one queues, which would skip a version.
+# the commit that triggered the run, and npm gets that same commit. So a run
+# for a later merge that kept the version still creates the release, or
+# publishes to npm, if the run for the bump failed at either step. There is no
+# concurrency group on purpose: GitHub cancels a waiting run when a newer one
+# queues, which would skip a version.
+#
+# npm publishing uses trusted publishing (OIDC): no token is stored here. The
+# package's npmjs.com settings must name this repository and release.yml as
+# its trusted publisher, and package.json's repository.url must match this
+# repository, or npm rejects the publish.
 
 on:
   push:
@@ -65,12 +72,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Lets npm exchange the job's OIDC token for a one-time publish token.
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Publish the package.json version if it has no tag
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -81,31 +91,83 @@ jobs:
           fi
           tag="v${version}"
           if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
-            echo "${tag} is already tagged: nothing to release."
-            exit 0
-          fi
-          # The merge that bumped the version: walking main's first-parent
-          # commits that changed package.json, newest first, the first one
-          # whose parent has a different parsed version. Comparing parsed
-          # versions, not the line's text, ignores reformatting.
-          target=""
-          while read -r commit; do
-            parent_version=$(git show "${commit}^1:package.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
-            if [ "$parent_version" != "$version" ]; then
-              target=$commit
-              break
+            echo "${tag} is already tagged: no GitHub release to create."
+            target=$(git rev-list -n 1 "refs/tags/${tag}")
+          else
+            # The merge that bumped the version: walking main's first-parent
+            # commits that changed package.json, newest first, the first one
+            # whose parent has a different parsed version. Comparing parsed
+            # versions, not the line's text, ignores reformatting.
+            target=""
+            while read -r commit; do
+              parent_version=$(git show "${commit}^1:package.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+              if [ "$parent_version" != "$version" ]; then
+                target=$commit
+                break
+              fi
+            done < <(git rev-list --first-parent "$GITHUB_SHA" -- package.json)
+            if [ -z "$target" ]; then
+              echo "::error file=package.json::no commit on main introduces version ${version}."
+              exit 1
             fi
-          done < <(git rev-list --first-parent "$GITHUB_SHA" -- package.json)
-          if [ -z "$target" ]; then
-            echo "::error file=package.json::no commit on main introduces version ${version}."
-            exit 1
-          fi
-          echo "Releasing ${tag} on ${target}."
-          if ! gh release create "$tag" --target "$target" --title "$tag" --generate-notes; then
-            # Another run for the same version may have created it first,
-            # on the same target.
-            if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
+            echo "Releasing ${tag} on ${target}."
+            if ! gh release create "$tag" --target "$target" --title "$tag" --generate-notes; then
+              # Another run for the same version may have created it first,
+              # on the same target.
+              if ! git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
+                exit 1
+              fi
               echo "${tag} was created by another run."
+            fi
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "target=${target}" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether npm has this version
+        id: npm
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          name=$(jq -r .name package.json)
+          # Exits non-zero only when the package itself doesn't exist yet.
+          published=$(npm view "${name}@${VERSION}" version 2>/dev/null || true)
+          if [ "$published" = "$VERSION" ]; then
+            echo "${name}@${VERSION} is already on npm."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the release commit
+        if: steps.npm.outputs.publish == 'true'
+        env:
+          TARGET: ${{ steps.release.outputs.target }}
+        run: git checkout --detach "$TARGET"
+
+      # Trusted publishing needs npm 11.5.1 or later, which Node 24 bundles.
+      - uses: actions/setup-node@v7
+        if: steps.npm.outputs.publish == 'true'
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Install and test
+        if: steps.npm.outputs.publish == 'true'
+        run: |
+          npm ci
+          npm test
+
+      - name: Publish to npm
+        if: steps.npm.outputs.publish == 'true'
+        env:
+          NAME: ${{ steps.npm.outputs.name }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if ! npm publish; then
+            # A run for a later merge may have published it first.
+            if [ "$(npm view "${NAME}@${VERSION}" version 2>/dev/null)" = "$VERSION" ]; then
+              echo "${NAME}@${VERSION} was published by another run."
               exit 0
             fi
             exit 1
