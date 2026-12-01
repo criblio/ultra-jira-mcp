@@ -73,4 +73,22 @@ describe("buildCodeApiToolResponse", () => {
     const serialized = JSON.stringify(out);
     expect(serialized.length).toBeLessThan(1024);
   });
+
+  it("hands out the script module with a one-process example", async () => {
+    const out = buildCodeApiToolResponse({
+      cliPath: "/tmp/jira-mcp/abcdef/cli/index.js",
+      socketAddress: "/tmp/jira-mcp/abcdef/ipc.sock",
+      modulePath: "/tmp/jira-mcp/abcdef/script.js",
+    });
+    expect(out.module).toBe("/tmp/jira-mcp/abcdef/script.js");
+    expect(out.usage).toContain('import { call } from "/tmp/jira-mcp/abcdef/script.js"');
+    expect(out.usage).toContain('call("issue.get", { issueIdOrKey: "PROJ-1" })');
+    expect(JSON.stringify(out).length).toBeLessThan(1300);
+    // The module exists at the path boot hands out and exports the API.
+    const { defaultModulePath } = await import("../../src/codeapi/boot.js");
+    expect(defaultModulePath().endsWith("script.js")).toBe(true);
+    const mod = await import("../../src/script.js");
+    expect(typeof mod.call).toBe("function");
+    expect(typeof mod.readRef).toBe("function");
+  });
 });

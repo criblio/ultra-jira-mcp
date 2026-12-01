@@ -10,7 +10,7 @@
 // `issue.get` example and the subtasks JQL gotcha) that historically
 // saved first-use sessions multiple wasted calls.
 
-import { createCodeApiTool } from "ultra-mcp-toolkit/code-api";
+import { createCodeApiTool, scriptUsage } from "ultra-mcp-toolkit/code-api";
 
 export type {
   CodeApiToolContext,
@@ -79,12 +79,14 @@ export function buildCodeApiToolResponse(
     `# Discovery: \`${cmd} --help\` lists categories;`,
     `# \`<category> --help\` lists ops; \`<op> --help\` lists flags.`,
     `# Subtasks: use \`parent = KEY\` JQL on search.issues, not "has subtask".`,
+    ...(ctx.modulePath ? scriptUsage(ctx.modulePath, `call("issue.get", { issueIdOrKey: "PROJ-1" })`) : []),
   ].join("\n");
 
   return {
     cli: ctx.cliPath,
     socketEnv: "JIRA_MCP_SOCKET",
     socketAddress: ctx.socketAddress,
+    ...(ctx.modulePath ? { module: ctx.modulePath } : {}),
     usage,
   };
 }

@@ -39,6 +39,13 @@ export function defaultCliPath(): string {
   return path.join(here, "..", "cli", "index.js");
 }
 
+// build/script.js: the script module (src/script.ts) agents import to
+// run several operations in one process.
+export function defaultModulePath(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return path.join(here, "..", "script.js");
+}
+
 export interface BootedCodeApi {
   bridge: BridgeServer;
   ctx: CodeApiToolContext;
@@ -55,6 +62,7 @@ export interface BootCodeApiOpts {
   confirm?: { actions: readonly string[]; tokens: ConfirmTokens };
   // Override hook for tests. Production callers leave this unset.
   cliPath?: string;
+  modulePath?: string;
   // Discovery overrides for tests, or false to skip publishing. The
   // namespace is always JIRA_MCP_SOCKET, matching jira-cli's lookup.
   discovery?: false | Omit<DiscoveryOpts, "namespace">;
@@ -110,6 +118,6 @@ export async function bootCodeApi(
 
   return {
     bridge,
-    ctx: { cliPath, socketAddress: bridge.address },
+    ctx: { cliPath, socketAddress: bridge.address, modulePath: opts.modulePath ?? defaultModulePath() },
   };
 }

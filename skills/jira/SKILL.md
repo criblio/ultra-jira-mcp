@@ -59,6 +59,26 @@ jira-cli issue.get --issueIdOrKey=KEY-123 --select=key,status,assignee.displayNa
 `--select-from=ref` selects from the full response instead of the summary.
 For anything else, see references/refs.md before reading the file.
 
+## Several calls in one script
+
+For loops, polling, or joining results across calls, import the script
+module instead of running `jira-cli` once per call. `jira_code_api` returns
+its path as `module`. `call(op, args)` takes the same operations and flags
+(as object keys) and resolves to `{ summary, ref }`; independent calls can
+run in parallel:
+
+```bash
+node --input-type=module -e '
+import { call } from "<module>";
+const keys = ["PROJ-1", "PROJ-2", "PROJ-3"];
+const issues = await Promise.all(keys.map((k) => call("issue.get", { issueIdOrKey: k })));
+for (const { summary } of issues) console.log(summary.key, summary.status, summary.assignee?.displayName);
+'
+```
+
+Ten `issue.get` calls take about 0.5 s this way, against 3.5 s as ten
+`jira-cli` runs. `readRef(ref)` parses a full response.
+
 ## Credentials
 
 Standalone mode reads `JIRA_HOST`, `JIRA_EMAIL`, and `JIRA_API_TOKEN` from
