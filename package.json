@@ -1,6 +1,6 @@
 {
-  "name": "ultra-jira-mcp",
-  "version": "2.10.0",
+  "name": "@cribl/ultra-jira-mcp",
+  "version": "2.10.1",
   "description": "MCP server for Jira Cloud - provides AI models with full access to Jira functionality",
   "type": "module",
   "bin": {
@@ -13,6 +13,9 @@
     "build",
     "skills"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc",
     "start": "node build/index.js",

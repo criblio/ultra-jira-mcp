@@ -38,13 +38,13 @@ This isn't only for coding agents. Anywhere an LLM talks to Jira:
 ## Installation
 
 ```bash
-npx ultra-jira-mcp
+npx @cribl/ultra-jira-mcp
 ```
 
 Or globally:
 
 ```bash
-npm install -g ultra-jira-mcp
+npm install -g @cribl/ultra-jira-mcp
 ```
 
 ## Configuration
@@ -71,7 +71,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
   "mcpServers": {
     "jira": {
       "command": "npx",
-      "args": ["-y", "ultra-jira-mcp"],
+      "args": ["-y", "@cribl/ultra-jira-mcp"],
       "env": {
         "JIRA_HOST": "https://yourcompany.atlassian.net",
         "JIRA_EMAIL": "your-email@example.com",

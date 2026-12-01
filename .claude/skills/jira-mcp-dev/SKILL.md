@@ -9,7 +9,8 @@ description: >-
 ---
 # ultra-jira-mcp contributor skill
 
-You are working inside the `ultra-jira-mcp` repo (npm package name;
+You are working inside the `ultra-jira-mcp` repo (npm package
+`@cribl/ultra-jira-mcp`;
 the binaries it ships are still `jira-mcp` and `jira-cli`). This
 skill teaches the architecture and the toolkit boundary so you don't
 have to re-derive them on every task.

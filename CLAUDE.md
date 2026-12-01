@@ -1,7 +1,7 @@
 # ultra-jira-mcp — agent guide
 
 Token-efficient MCP server **and** CLI for Jira Cloud (published as
-`ultra-jira-mcp` on npm; the server bin is `ultra-jira-mcp` —
+`@cribl/ultra-jira-mcp` on npm; the server bin is `ultra-jira-mcp` —
 `jira-mcp` remains as an alias — and the CLI bin is `jira-cli`).
 Built on `ultra-mcp-toolkit` — generic MCP plumbing lives in the
 toolkit; this repo owns Jira-specific code only.
