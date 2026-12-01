@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createConfirmTokens } from "ultra-mcp-toolkit/confirm";
 import { startStdioServer } from "ultra-mcp-toolkit/stdio";
 import { closeHttpPool } from "ultra-mcp-toolkit/transport";
 
@@ -28,10 +29,14 @@ async function main() {
   const jiraConfig = getConfig();
   const client = new JiraClient(jiraConfig);
   let modeState: ModeState;
+  const confirmActions = jiraConfig.toolFilter.confirmActions ?? [];
+  // One store: the jira_code_api tool issues tokens, the bridge consumes them.
+  const confirmTokens = createConfirmTokens();
   if (jiraConfig.toolMode === "code-api") {
     const { bridge, ctx } = await bootCodeApi({
       client,
       disabledActions: jiraConfig.toolFilter.disabledActions,
+      confirm: { actions: confirmActions, tokens: confirmTokens },
     });
     modeState = { mode: "code-api", bridge, ctx };
   } else {
@@ -46,6 +51,7 @@ async function main() {
       getClient: () => client,
       disabledActions: jiraConfig.toolFilter.disabledActions,
       skills,
+      confirm: { actions: confirmActions, tokens: confirmTokens },
     });
 
   // Surface the active filter on stderr so users can confirm their
@@ -58,6 +64,9 @@ async function main() {
   }
   if (f.disabledActions.length > 0) {
     console.error(`Actions disabled: ${f.disabledActions.join(", ")}`);
+  }
+  if (confirmActions.length > 0) {
+    console.error(`Actions that ask the user first: ${confirmActions.join(", ")}`);
   }
 
   const banner =

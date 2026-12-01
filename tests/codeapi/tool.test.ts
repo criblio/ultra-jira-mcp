@@ -7,15 +7,15 @@ import {
 } from "../../src/codeapi/tool.js";
 
 describe("jiraCodeApiToolDefinition", () => {
-  it("uses the canonical tool name and an empty input schema", () => {
+  it("uses the canonical tool name and takes only the optional confirm input", () => {
     expect(jiraCodeApiToolDefinition.name).toBe(JIRA_CODE_API_TOOL_NAME);
     expect(jiraCodeApiToolDefinition.name).toBe("jira_code_api");
-    expect(jiraCodeApiToolDefinition.inputSchema).toEqual({
-      type: "object",
-      properties: {},
-      required: [],
-      additionalProperties: false,
-    });
+    // `confirm` is how the agent gets a --confirm-token for operations on
+    // JIRA_CONFIRM_ACTIONS; calling with no arguments still works.
+    const schema = jiraCodeApiToolDefinition.inputSchema;
+    expect(Object.keys(schema.properties)).toEqual(["confirm"]);
+    expect(schema.required).toEqual([]);
+    expect(schema.additionalProperties).toBe(false);
   });
 
   it("keeps the description tight (under 500 chars) for tool-list cost", () => {

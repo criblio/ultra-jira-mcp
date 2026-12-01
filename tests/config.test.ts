@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getConfig } from "../src/config.js";
+import { DEFAULT_CONFIRM_ACTIONS, getConfig } from "../src/config.js";
 
 const REQUIRED_KEYS = [
   "JIRA_HOST",
@@ -9,6 +9,7 @@ const REQUIRED_KEYS = [
   "JIRA_TOOL_MODE",
   "JIRA_ENABLED_CATEGORIES",
   "JIRA_DISABLED_ACTIONS",
+  "JIRA_CONFIRM_ACTIONS",
 ] as const;
 
 const captured = new Map<string, string | undefined>();
@@ -21,6 +22,7 @@ beforeEach(() => {
   delete process.env.JIRA_TOOL_MODE;
   delete process.env.JIRA_ENABLED_CATEGORIES;
   delete process.env.JIRA_DISABLED_ACTIONS;
+  delete process.env.JIRA_CONFIRM_ACTIONS;
 });
 
 afterEach(() => {
@@ -122,5 +124,22 @@ describe("getConfig toolFilter", () => {
     const f = getConfig().toolFilter;
     expect(f.enabledCategories).toEqual(["issue", "comment"]);
     expect(f.disabledActions).toEqual(["issue.delete"]);
+  });
+});
+
+describe("getConfig confirmActions", () => {
+  it("defaults to the 11 deletes and removals when JIRA_CONFIRM_ACTIONS is unset", () => {
+    expect(getConfig().toolFilter.confirmActions).toEqual([...DEFAULT_CONFIRM_ACTIONS]);
+    expect(DEFAULT_CONFIRM_ACTIONS).toHaveLength(11);
+  });
+
+  it("replaces the default with an explicit list", () => {
+    process.env.JIRA_CONFIRM_ACTIONS = "issue.delete, project.delete";
+    expect(getConfig().toolFilter.confirmActions).toEqual(["issue.delete", "project.delete"]);
+  });
+
+  it("turns confirmation off when set to empty", () => {
+    process.env.JIRA_CONFIRM_ACTIONS = "";
+    expect(getConfig().toolFilter.confirmActions).toEqual([]);
   });
 });

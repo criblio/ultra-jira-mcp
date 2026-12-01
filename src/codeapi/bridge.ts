@@ -22,6 +22,7 @@ import {
   invokeAndSandbox as toolkitInvokeAndSandbox,
   defaultBridgeAddress as toolkitDefaultBridgeAddress,
   type BridgeAddress,
+  type BridgeConfirmOpts,
   type BridgeServer,
 } from "ultra-mcp-toolkit/bridge";
 import type { JiraClient } from "../auth/jira-client.js";
@@ -49,6 +50,7 @@ export interface StartBridgeOpts {
   client: JiraClient;
   address?: BridgeAddress;
   disabledActions?: readonly string[];
+  confirm?: BridgeConfirmOpts;
 }
 
 export async function startBridge(
@@ -65,6 +67,7 @@ export async function startBridge(
     // do not pass disabledActions to the toolkit (its check would run
     // first and throw a generic message).
     execute: makeJiraExecutor(opts.disabledActions),
+    confirm: opts.confirm,
   });
 }
 
