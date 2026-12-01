@@ -41,7 +41,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "dotenv": "^18.0.10",
     "marked": "^18.0.3",
-    "ultra-mcp-toolkit": "github:criblio/ultra-mcp-toolkit#5717761cf8ff867cadbb45f24cbf41be70369f0a",
+    "ultra-mcp-toolkit": "^1.6.0",
     "undici": "^8.2.0",
     "zod": "^4.4.3"
   },
