@@ -208,6 +208,20 @@ Use GitHub API tools for file access - they work without local checkout.`;
       this.log('info', 'Agent text response', { text });
       this.log('info', 'Tool calls made', { toolCalls });
 
+      // Some models write the review as text and never call createReview
+      // (cribl/auto routes to some that do), which leaves the PR with
+      // nothing. Post the text as a COMMENT review through the same pinned
+      // tool, and fail the run if no review lands so the check shows it.
+      const posted = toolCalls.some(
+        (c) => c.name === 'createReview' && (c.result as { success?: boolean })?.success
+      );
+      if (!posted) {
+        const fallback = await this.postTextReview(text, reviewContext);
+        if (!fallback.success) {
+          return this.errorResult('REVIEW_NOT_POSTED', fallback.error, false);
+        }
+      }
+
       // Extract results from the review
       const issues: ReviewIssue[] = [];
       const suggestions: ReviewSuggestion[] = [];
@@ -240,6 +254,26 @@ Use GitHub API tools for file access - they work without local checkout.`;
         false
       );
     }
+  }
+
+  /** Post the model's text as a COMMENT review on the PR under review. */
+  private async postTextReview(
+    text: string,
+    context: AgentContext
+  ): Promise<{ success: true } | { success: false; error: string }> {
+    const body = text.trim();
+    if (!body) {
+      return { success: false, error: 'The model neither called createReview nor wrote a review' };
+    }
+    this.log('warn', 'Model did not post a review; posting its text as a COMMENT review');
+    const result = (await this.getTools(context).createReview.execute!(
+      // GitHub caps a review body at 65,536 characters.
+      { body: truncateReview(body), event: 'COMMENT' },
+      { toolCallId: 'text-fallback', messages: [] }
+    )) as { success?: boolean; error?: string };
+    return result?.success
+      ? { success: true }
+      : { success: false, error: `Posting the review failed: ${result?.error ?? 'unknown error'}` };
   }
 
   private parseReviewResponse(
@@ -351,6 +385,13 @@ Use GitHub API tools for file access - they work without local checkout.`;
 
     return parts.join('\n');
   }
+}
+
+const REVIEW_BODY_LIMIT = 60_000;
+
+function truncateReview(body: string): string {
+  if (body.length <= REVIEW_BODY_LIMIT) return body;
+  return body.slice(0, REVIEW_BODY_LIMIT) + '\n\n_[Review truncated]_';
 }
 
 // CLI entry point
