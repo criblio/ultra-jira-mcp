@@ -9,6 +9,8 @@ import type { ZodTypeAny } from 'zod';
 
 const github = vi.hoisted(() => ({
   createReview: vi.fn(async (_args: unknown) => ({ success: true })),
+  createPullRequest: vi.fn(async (_args: unknown) => ({ success: true })),
+  commentOnIssue: vi.fn(async (_args: unknown) => ({ success: true })),
 }));
 
 vi.mock('../src/tools/github-tools.js', () => {
@@ -17,8 +19,8 @@ vi.mock('../src/tools/github-tools.js', () => {
     createGitHubTools: () => ({
       getIssues: stub('getIssues'),
       getIssue: stub('getIssue'),
-      commentOnIssue: stub('commentOnIssue'),
-      createPullRequest: stub('createPullRequest'),
+      commentOnIssue: { description: 'commentOnIssue', inputSchema: {}, execute: github.commentOnIssue },
+      createPullRequest: { description: 'createPullRequest', inputSchema: {}, execute: github.createPullRequest },
       createReview: { description: 'createReview', inputSchema: {}, execute: github.createReview },
       getFileContents: stub('getFileContents'),
     }),
@@ -61,7 +63,9 @@ describe('PR review agent tools', () => {
 });
 
 describe('Bug fix agent tools', () => {
-  const names = () => Object.keys(new BugFixAgent(model).getTools(context));
+  const tools = () => new BugFixAgent(model).getTools({ ...context, issueNumber: 5 });
+  const names = () => Object.keys(tools());
+  const opts = { toolCallId: 't', messages: [] };
 
   it('cannot run repo code', () => {
     for (const t of ['runTests', 'runTypeCheck', 'runLint', 'installDependencies']) {
@@ -74,6 +78,25 @@ describe('Bug fix agent tools', () => {
       expect(names()).not.toContain(t);
     }
     expect(names()).toEqual(expect.arrayContaining(['createPullRequest', 'commentOnIssue']));
+  });
+
+  it('comments only on the issue being fixed', async () => {
+    await tools().commentOnIssue.execute!({ body: 'hi', issueNumber: 99 } as never, opts);
+    expect(github.commentOnIssue).toHaveBeenCalledWith(
+      expect.objectContaining({ issueNumber: 5 }),
+      expect.anything()
+    );
+  });
+
+  it('opens PRs only into main', async () => {
+    await tools().createPullRequest.execute!(
+      { title: 't', body: 'b', head: 'fix/x', base: 'v2' } as never,
+      opts
+    );
+    expect(github.createPullRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ base: 'main', head: 'fix/x' }),
+      expect.anything()
+    );
   });
 });
 
@@ -115,6 +138,11 @@ describe('checkLabelApproval', () => {
 
   it('fails when the body was edited after the label', async () => {
     const o = octokit({ nodes: [labeled('2026-12-01T00:00:00Z')], lastEditedAt: '2026-12-01T00:05:00Z' });
+    expect(await check(o)).toMatch(/body was edited/);
+  });
+
+  it('treats a body edit in the same second as the label as after it', async () => {
+    const o = octokit({ nodes: [labeled('2026-12-01T00:00:00Z')], lastEditedAt: '2026-12-01T00:00:00Z' });
     expect(await check(o)).toMatch(/body was edited/);
   });
 

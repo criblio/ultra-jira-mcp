@@ -1,4 +1,5 @@
-import { ToolSet } from 'ai';
+import { ToolSet, tool } from 'ai';
+import { z } from 'zod';
 import { Octokit } from '@octokit/rest';
 import { BaseAgent } from './base-agent.js';
 import {
@@ -13,6 +14,9 @@ import { createFileTools } from '../tools/file-tools.js';
 import { createGitTools } from '../tools/git-tools.js';
 import { createGitHubTools } from '../tools/github-tools.js';
 import { getConfig } from '../config.js';
+
+/** Branch the agent's PRs target. */
+const BASE_BRANCH = 'main';
 
 /** Hard cap on issue body length passed to the model. */
 const ISSUE_BODY_TRUNCATION_LIMIT = 8_000;
@@ -46,18 +50,33 @@ export class BugFixAgent extends BaseAgent<BugFixAgentInput, BugFixAgentOutput> 
     // actions/checkout leaves GITHUB_TOKEN in .git/config. An injected issue
     // could then leak them. CI runs the tests on the PR this agent opens.
     //
-    // From the GitHub tools, only what opening a PR needs. Not getIssue or
-    // getIssues: they return issue text live, past the label check in
-    // selectIssues. Not createReview: this token can approve PRs.
-    const { createPullRequest, commentOnIssue } = createGitHubTools(
-      context.repoOwner,
-      context.repoName
-    );
+    //
+    // From the GitHub tools, only what opening a PR needs, pinned so the
+    // model can't pick another issue to comment on or another base branch.
+    // Not getIssue or getIssues: they return issue text live, past the label
+    // check in selectIssues. Not createReview: this token can approve PRs.
+    const issueNumber = context.issueNumber;
+    if (!issueNumber) throw new Error('Bug fix requires context.issueNumber');
+    const github = createGitHubTools(context.repoOwner, context.repoName);
     return {
       ...createFileTools(context.workingDir),
       ...createGitTools(context.workingDir),
-      createPullRequest,
-      commentOnIssue,
+      createPullRequest: tool({
+        description: `Open a PR into ${BASE_BRANCH} that fixes issue #${issueNumber}.`,
+        inputSchema: z.object({
+          title: z.string().describe('PR title'),
+          body: z.string().describe('PR body/description'),
+          head: z.string().describe('Branch containing changes'),
+        }),
+        execute: (args, options) =>
+          github.createPullRequest.execute!({ ...args, base: BASE_BRANCH }, options),
+      }),
+      commentOnIssue: tool({
+        description: `Comment on issue #${issueNumber}.`,
+        inputSchema: z.object({ body: z.string().describe('Comment body') }),
+        execute: (args, options) =>
+          github.commentOnIssue.execute!({ ...args, issueNumber }, options),
+      }),
     };
   }
 
@@ -145,10 +164,10 @@ the issue.`;
     });
 
     try {
-      const { proposedChanges, toolCalls } = await this.runAgentLoop(
-        input,
-        context
-      );
+      const { proposedChanges, toolCalls } = await this.runAgentLoop(input, {
+        ...context,
+        issueNumber: input.issueNumber,
+      });
 
       const issuesProcessed: IssueProcessResult[] = input.issueNumber
         ? [{ issueNumber: input.issueNumber, status: 'skipped', reason: 'No PR created' }]
@@ -304,12 +323,14 @@ export async function checkLabelApproval(opts: {
     return `label was applied by ${who}, who has "${permission}" access, not write`;
   }
 
+  // GitHub timestamps have one-second resolution, so a change in the same
+  // second as the label can't be ordered against it. Treat it as after.
   const approvedAt = Date.parse(approval.createdAt);
-  if (issue.lastEditedAt && Date.parse(issue.lastEditedAt) > approvedAt) {
+  if (issue.lastEditedAt && Date.parse(issue.lastEditedAt) >= approvedAt) {
     return 'body was edited after the label was applied; re-apply the label to approve the new text';
   }
   const renamedAfter = nodes.some(
-    (n) => n.__typename === 'RenamedTitleEvent' && Date.parse(n.createdAt) > approvedAt
+    (n) => n.__typename === 'RenamedTitleEvent' && Date.parse(n.createdAt) >= approvedAt
   );
   if (renamedAfter) {
     return 'title was changed after the label was applied; re-apply the label to approve the new text';
