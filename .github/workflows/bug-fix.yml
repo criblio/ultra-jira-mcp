@@ -8,9 +8,11 @@ name: Bug Fix Agent
 # fully untrusted input.
 #
 # Controls:
-#   1. ONLY issues bearing the `auto-fix-approved` label are processed. That
-#      label should be restricted to maintainers in repo settings so a
-#      drive-by reporter cannot apply it themselves.
+#   1. ONLY issues bearing the `auto-fix-approved` label are processed, and
+#      only if someone with write access applied it and neither the body nor
+#      the title changed afterwards (selectIssues in bug-fix-agent.ts). The
+#      label approves the text it was applied to, so a reporter can't wait
+#      for it and then edit in an injection.
 #   2. The agent never runs on a `push` event (removed). It runs on a daily
 #      cron and on manual `workflow_dispatch`.
 #   3. `workflow_dispatch` checks the invoking actor's repo permission level
@@ -19,6 +21,11 @@ name: Bug Fix Agent
 #      lockfiles, the agent dir itself) — see
 #      scripts/agents/src/validation/safety-checker.ts.
 #   5. Created PRs are NOT auto-merged. A human reviewer is required.
+#   6. The agent never runs repo code. This job holds GITHUB_TOKEN and every
+#      model API key, and code run here could read them (from /proc or
+#      .git/config) even with its own environment stripped. So the agent has
+#      no test/lint/install tools; the run-ci-on-agent-prs job starts CI,
+#      which has no secrets, on the PRs it opens.
 
 on:
   schedule:
@@ -130,3 +137,28 @@ jobs:
             echo "- Required label: auto-fix-approved"
             echo "- Auto-merge: disabled (human review required)"
           } >> $GITHUB_STEP_SUMMARY
+
+  # The agent can't run tests (it would run them in a job holding every API
+  # key), and GitHub doesn't run workflows for PRs opened with GITHUB_TOKEN.
+  # So start CI on the branches of the PRs this run opened. This job holds no
+  # model keys and runs no PR code itself.
+  run-ci-on-agent-prs:
+    needs: process-bugs
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Start CI on PRs opened by this run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          started=$(gh run view "$GITHUB_RUN_ID" --json createdAt --jq .createdAt)
+          gh pr list --state open --author app/github-actions --json headRefName,createdAt \
+            --jq ".[] | select(.createdAt >= \"$started\") | .headRefName" |
+          while read -r branch; do
+            echo "Starting CI on $branch"
+            gh workflow run ci.yml --ref "$branch"
+          done

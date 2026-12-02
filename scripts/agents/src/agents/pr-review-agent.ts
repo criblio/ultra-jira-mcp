@@ -1,4 +1,5 @@
-import { ToolSet } from 'ai';
+import { ToolSet, tool } from 'ai';
+import { z } from 'zod';
 import { BaseAgent } from './base-agent.js';
 import {
   AgentContext,
@@ -35,11 +36,37 @@ export class PRReviewAgent extends BaseAgent<PRReviewAgentInput, PRReviewAgentOu
   }
 
   getTools(context: AgentContext): ToolSet {
-    // Only provide createReview tool - files are pre-fetched and passed as input
-    const githubTools = createGitHubTools(context.repoOwner, context.repoName);
+    // The diff comes from anyone who can open a PR, so assume an injection
+    // can steer the model. The model therefore can't choose which PR to
+    // review (it could otherwise act on a different PR), can't approve
+    // (an approval from this token could count toward branch protection),
+    // and can't enable auto-merge. COMMENT and REQUEST_CHANGES only.
+    const prNumber = context.prNumber;
+    if (!prNumber) throw new Error('PR review requires context.prNumber');
+    const { createReview } = createGitHubTools(context.repoOwner, context.repoName);
 
     return {
-      createReview: githubTools.createReview,
+      createReview: tool({
+        description: `Submit your review of PR #${prNumber}, with optional inline comments.`,
+        inputSchema: z.object({
+          body: z.string().describe('Review summary'),
+          event: z
+            .enum(['REQUEST_CHANGES', 'COMMENT'])
+            .describe('REQUEST_CHANGES for critical or high issues, otherwise COMMENT'),
+          comments: z
+            .array(
+              z.object({
+                path: z.string().describe('File path'),
+                line: z.number().describe('Line number in the diff to comment on'),
+                body: z.string().describe('Comment text'),
+              })
+            )
+            .optional()
+            .describe('Inline comments on specific lines of code'),
+        }),
+        execute: (args, options) =>
+          createReview.execute!({ ...args, prNumber, enableAutoMerge: false }, options),
+      }),
     };
   }
 
@@ -66,7 +93,6 @@ When you find specific issues in the code, create inline comments using the comm
 - Be specific about what's wrong and how to fix it
 - Example format:
   createReview({
-    prNumber: 123,
     body: "Found 3 issues that need attention",
     event: "REQUEST_CHANGES",
     comments: [
@@ -133,7 +159,7 @@ Instructions:
    - What the issue is and how to fix it
 4. Use createReview to submit your review with:
    - body: Overall summary of your findings
-   - event: APPROVE (no issues), REQUEST_CHANGES (critical/high issues), or COMMENT (minor suggestions)
+   - event: REQUEST_CHANGES (critical/high issues) or COMMENT (everything else, including no issues)
    - comments: Array of inline comments for each specific issue found
      Example: [
        { path: "src/auth.ts", line: 15, body: "SQL injection vulnerability. Use parameterized queries." },
@@ -235,9 +261,7 @@ Use GitHub API tools for file access - they work without local checkout.`;
     for (const call of toolCalls) {
       if (call.name === 'createReview') {
         const args = call.args as { event?: string };
-        if (args.event === 'APPROVE') {
-          approval = 'approve';
-        } else if (args.event === 'REQUEST_CHANGES') {
+        if (args.event === 'REQUEST_CHANGES') {
           approval = 'request_changes';
         }
       }
