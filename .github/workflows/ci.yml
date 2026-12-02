@@ -6,6 +6,14 @@ on:
     branches:
       - main
       - v2
+  # The Bug Fix Agent starts CI this way on the PRs it opens: GitHub doesn't
+  # run workflows for PRs opened with the job's own GITHUB_TOKEN.
+  workflow_dispatch:
+
+# CI runs PR code, including code the Bug Fix Agent wrote. Read-only token,
+# no secrets.
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}

@@ -1,0 +1,150 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { LanguageModel } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
+import type { ZodTypeAny } from 'zod';
+
+// These lock in the prompt-injection containment for the two agents. Both
+// read text anyone can write (a PR diff, an issue body), so each test assumes
+// the model has been fully steered and checks what it still can't do.
+
+const github = vi.hoisted(() => ({
+  createReview: vi.fn(async (_args: unknown) => ({ success: true })),
+}));
+
+vi.mock('../src/tools/github-tools.js', () => {
+  const stub = (name: string) => ({ description: name, inputSchema: {}, execute: vi.fn() });
+  return {
+    createGitHubTools: () => ({
+      getIssues: stub('getIssues'),
+      getIssue: stub('getIssue'),
+      commentOnIssue: stub('commentOnIssue'),
+      createPullRequest: stub('createPullRequest'),
+      createReview: { description: 'createReview', inputSchema: {}, execute: github.createReview },
+      getFileContents: stub('getFileContents'),
+    }),
+  };
+});
+
+const { PRReviewAgent } = await import('../src/agents/pr-review-agent.js');
+const { BugFixAgent, checkLabelApproval } = await import('../src/agents/bug-fix-agent.js');
+
+const model = new MockLanguageModelV3() as unknown as LanguageModel;
+const context = { workingDir: '/tmp/repo', repoOwner: 'o', repoName: 'r' };
+
+describe('PR review agent tools', () => {
+  beforeEach(() => github.createReview.mockClear());
+
+  const tools = () => new PRReviewAgent(model).getTools({ ...context, prNumber: 42 });
+
+  it('offers only createReview', () => {
+    expect(Object.keys(tools())).toEqual(['createReview']);
+  });
+
+  it('does not let the model approve', () => {
+    const schema = tools().createReview.inputSchema as ZodTypeAny;
+    expect(schema.safeParse({ body: 'LGTM', event: 'APPROVE' }).success).toBe(false);
+    expect(schema.safeParse({ body: 'ok', event: 'COMMENT' }).success).toBe(true);
+    expect(schema.safeParse({ body: 'no', event: 'REQUEST_CHANGES' }).success).toBe(true);
+  });
+
+  it('reviews the PR under review, whatever PR number the model asks for', async () => {
+    const review = tools().createReview;
+    await review.execute!(
+      { body: 'ok', event: 'COMMENT', prNumber: 7, enableAutoMerge: true } as never,
+      { toolCallId: 't', messages: [] }
+    );
+    expect(github.createReview).toHaveBeenCalledWith(
+      expect.objectContaining({ prNumber: 42, enableAutoMerge: false, event: 'COMMENT' }),
+      expect.anything()
+    );
+  });
+});
+
+describe('Bug fix agent tools', () => {
+  const names = () => Object.keys(new BugFixAgent(model).getTools(context));
+
+  it('cannot run repo code', () => {
+    for (const t of ['runTests', 'runTypeCheck', 'runLint', 'installDependencies']) {
+      expect(names()).not.toContain(t);
+    }
+  });
+
+  it('cannot read issue text past the label check, or review PRs', () => {
+    for (const t of ['getIssue', 'getIssues', 'createReview', 'getFileContents']) {
+      expect(names()).not.toContain(t);
+    }
+    expect(names()).toEqual(expect.arrayContaining(['createPullRequest', 'commentOnIssue']));
+  });
+});
+
+describe('checkLabelApproval', () => {
+  const LABEL = 'auto-fix-approved';
+  const labeled = (createdAt: string, login = 'maintainer') => ({
+    __typename: 'LabeledEvent' as const,
+    createdAt,
+    label: { name: LABEL },
+    actor: { login },
+  });
+
+  function octokit(opts: {
+    nodes: unknown[];
+    lastEditedAt?: string | null;
+    permissions?: Record<string, string>;
+  }) {
+    return {
+      graphql: vi.fn(async () => ({
+        repository: {
+          issue: { lastEditedAt: opts.lastEditedAt ?? null, timelineItems: { nodes: opts.nodes } },
+        },
+      })),
+      repos: {
+        getCollaboratorPermissionLevel: vi.fn(async ({ username }: { username: string }) => ({
+          data: { permission: (opts.permissions ?? { maintainer: 'write' })[username] ?? 'read' },
+        })),
+      },
+    } as never;
+  }
+
+  const check = (o: ReturnType<typeof octokit>) =>
+    checkLabelApproval({ octokit: o, owner: 'o', repo: 'r', issueNumber: 1, requiredLabel: LABEL });
+
+  it('passes when a writer applied the label and nothing changed after', async () => {
+    const o = octokit({ nodes: [labeled('2026-12-01T00:00:00Z')], lastEditedAt: '2026-11-30T00:00:00Z' });
+    expect(await check(o)).toBeNull();
+  });
+
+  it('fails when the body was edited after the label', async () => {
+    const o = octokit({ nodes: [labeled('2026-12-01T00:00:00Z')], lastEditedAt: '2026-12-01T00:05:00Z' });
+    expect(await check(o)).toMatch(/body was edited/);
+  });
+
+  it('fails when the title was changed after the label', async () => {
+    const o = octokit({
+      nodes: [
+        labeled('2026-12-01T00:00:00Z'),
+        { __typename: 'RenamedTitleEvent', createdAt: '2026-12-01T00:05:00Z' },
+      ],
+    });
+    expect(await check(o)).toMatch(/title was changed/);
+  });
+
+  it('uses the latest application of the label', async () => {
+    const o = octokit({
+      nodes: [labeled('2026-12-01T00:00:00Z'), labeled('2026-12-02T00:00:00Z')],
+      lastEditedAt: '2026-12-01T12:00:00Z',
+    });
+    expect(await check(o)).toBeNull();
+  });
+
+  it('fails when the label was applied by someone without write access', async () => {
+    const o = octokit({
+      nodes: [labeled('2026-12-01T00:00:00Z', 'triager')],
+      permissions: { triager: 'triage' },
+    });
+    expect(await check(o)).toMatch(/triager.*"triage"/);
+  });
+
+  it('fails when there is no label event', async () => {
+    expect(await check(octokit({ nodes: [] }))).toMatch(/no "auto-fix-approved" label event/);
+  });
+});
