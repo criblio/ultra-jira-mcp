@@ -100,6 +100,10 @@ jobs:
           # Always create PRs (never push directly), and never auto-merge.
           CREATE_PR: 'true'
           AUTO_MERGE: 'false'
+          # Cribl StreamAI gateway (staging org) — tried first; any failure falls
+          # through to the providers below.
+          CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
+          CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
           # AI Provider API Keys — router uses the first available.
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

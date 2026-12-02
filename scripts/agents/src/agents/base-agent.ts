@@ -1,5 +1,6 @@
 import { generateText, LanguageModel, Tool, ToolSet, stepCountIs } from 'ai';
 import { getModel, getModelRouter } from '../model.js';
+import { CRIBL_STREAMAI_PROVIDER } from '../model-router.js';
 import { SafetyChecker } from '../validation/safety-checker.js';
 import { ChangeValidator } from '../validation/change-validator.js';
 import {
@@ -165,12 +166,24 @@ export abstract class BaseAgent<TInput, TOutput> {
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
-        const { text } = await generateText({
+        const { text, steps, totalUsage } = await generateText({
           model: this.model,
           tools: wrappedTools,
           stopWhen: stepCountIs(this.maxSteps),
           system: systemPrompt,
           prompt: userPrompt,
+        });
+
+        // Routers like StreamAI's cribl/auto choose the model per request, so
+        // the model that answered can differ from the one requested, and
+        // between steps of one run.
+        const models = [...new Set(steps.map(s => s.response.modelId))];
+        this.log('info', `Generated with ${router.getCurrentProviderName()} (${models.join(', ')})`, {
+          provider: router.getCurrentProviderName(),
+          models,
+          steps: steps.length,
+          inputTokens: totalUsage.inputTokens,
+          outputTokens: totalUsage.outputTokens,
         });
 
         return { text, proposedChanges, toolCalls };
@@ -189,7 +202,11 @@ export abstract class BaseAgent<TInput, TOutput> {
           errorMessage.includes('Insufficient Balance') ||
           errorMessage.includes('insufficient_quota');
 
-        if (isRateLimitError && router.hasMoreProviders() && attempt < maxRetries - 1) {
+        // The StreamAI gateway runs on a staging org, so any failure there
+        // (5xx, timeout, DNS) falls through rather than failing the run.
+        const isGatewayError = router.getCurrentProviderName() === CRIBL_STREAMAI_PROVIDER;
+
+        if ((isRateLimitError || isGatewayError) && router.hasMoreProviders() && attempt < maxRetries - 1) {
           this.log('warn', `API limit hit with ${router.getCurrentProviderName()}, switching to next provider`, { error: errorMessage });
           this.model = router.switchToNextProvider();
           continue;

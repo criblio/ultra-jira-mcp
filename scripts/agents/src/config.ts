@@ -13,6 +13,10 @@ export interface AgentConfig {
   // Google AI
   googleApiKey?: string;
 
+  // Cribl StreamAI gateway (both required to enable it)
+  criblAiGatewayUrl?: string;
+  criblAiGatewayApiKey?: string;
+
   // Multiple AI Provider Support (for model router)
   groqApiKey?: string;
   openaiApiKey?: string;
@@ -40,6 +44,8 @@ export interface AgentConfig {
 }
 
 export function getConfig(): AgentConfig {
+  const criblAiGatewayUrl = process.env.CRIBL_AI_GATEWAY_URL;
+  const criblAiGatewayApiKey = process.env.CRIBL_AI_GATEWAY_API_KEY;
   const googleApiKey = process.env.GOOGLE_API_KEY;
   const groqApiKey = process.env.GROQ_API_KEY;
   const openaiApiKey = process.env.OPENAI_API_KEY;
@@ -56,7 +62,8 @@ export function getConfig(): AgentConfig {
   const githubModelsModel = process.env.GITHUB_MODELS_MODEL || 'openai/gpt-4o';
 
   // Require at least one AI provider (GitHub Models enabled by default, or an API key)
-  if (!useGitHubModels && !googleApiKey && !groqApiKey && !openaiApiKey && !anthropicApiKey && !mistralApiKey && !perplexityApiKey && !deepseekApiKey && !openrouterApiKey) {
+  const hasCriblAiGateway = Boolean(criblAiGatewayUrl && criblAiGatewayApiKey);
+  if (!useGitHubModels && !hasCriblAiGateway && !googleApiKey && !groqApiKey && !openaiApiKey && !anthropicApiKey && !mistralApiKey && !perplexityApiKey && !deepseekApiKey && !openrouterApiKey) {
     throw new Error('At least one AI provider is required. GitHub Models is enabled by default (using GITHUB_TOKEN). To use other providers, set an API key (GOOGLE_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, MISTRAL_API_KEY, PERPLEXITY_API_KEY, DEEPSEEK_API_KEY, or OPENROUTER_API_KEY)');
   }
 
@@ -81,6 +88,8 @@ export function getConfig(): AgentConfig {
   }
 
   return {
+    criblAiGatewayUrl,
+    criblAiGatewayApiKey,
     googleApiKey,
     groqApiKey,
     openaiApiKey,

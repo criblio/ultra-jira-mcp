@@ -121,6 +121,10 @@ jobs:
           PR_DIFF_FILE: pr-diff.patch
           FOCUS_AREAS: ${{ inputs.focus_areas || 'security,logic,tests' }}
           SUGGEST_TESTS: ${{ inputs.suggest_tests || 'true' }}
+          # Cribl StreamAI gateway (staging org) — tried first; any failure falls
+          # through to the providers below.
+          CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
+          CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
           # AI Provider API Keys — router uses the first available.
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
