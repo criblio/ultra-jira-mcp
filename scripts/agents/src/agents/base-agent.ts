@@ -206,10 +206,21 @@ export abstract class BaseAgent<TInput, TOutput> {
         // (5xx, timeout, DNS) falls through rather than failing the run.
         const isGatewayError = router.getCurrentProviderName() === CRIBL_STREAMAI_PROVIDER;
 
-        if ((isRateLimitError || isGatewayError) && router.hasMoreProviders() && attempt < maxRetries - 1) {
-          this.log('warn', `API limit hit with ${router.getCurrentProviderName()}, switching to next provider`, { error: errorMessage });
+        // A retry restarts the whole run. If this attempt already ran a tool,
+        // it may have written files, created a branch, opened a PR or posted
+        // a review, and a restart would do it again. Only fall back when the
+        // attempt failed before any tool ran; that also keeps toolCalls and
+        // proposedChanges empty for the next provider.
+        const ranTools = toolCalls.length > 0;
+
+        if ((isRateLimitError || isGatewayError) && !ranTools && router.hasMoreProviders() && attempt < maxRetries - 1) {
+          this.log('warn', `${router.getCurrentProviderName()} failed, switching to next provider`, { error: errorMessage });
           this.model = router.switchToNextProvider();
           continue;
+        }
+
+        if ((isRateLimitError || isGatewayError) && ranTools) {
+          this.log('warn', `${router.getCurrentProviderName()} failed after ${toolCalls.length} tool call(s); not retrying, since a restart would repeat them`, { error: errorMessage });
         }
 
         // Not a rate limit error or no more providers, throw
