@@ -37,15 +37,17 @@ This isn't only for coding agents. Anywhere an LLM talks to Jira:
 
 ## Installation
 
-```bash
-npx ultra-jira-mcp
-```
-
-Or globally:
+Install once from npm:
 
 ```bash
 npm install -g ultra-jira-mcp
 ```
+
+This puts `ultra-jira-mcp` (the MCP server; `jira-mcp` is an alias) and `jira-cli` on your PATH. To pin a version, install `ultra-jira-mcp@<version>`. To upgrade, run `npm install -g ultra-jira-mcp@latest` and restart your MCP client.
+
+Point your MCP client at the installed command rather than at `npx -y ultra-jira-mcp`. npx works, but it runs at every session start: it asks the registry for the latest version and reinstalls when there is one, into a `~/.npm/_npx` folder that every session shares. Two sessions starting together can collide there (`ENOTEMPTY`), and a fresh install can outlast the client's connect timeout. The installed server starts in under a second.
+
+If `npm config get registry` shows a mirror that lags npmjs.com, add `--registry https://registry.npmjs.org` to the install.
 
 ## Configuration
 
@@ -70,8 +72,8 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
 {
   "mcpServers": {
     "jira": {
-      "command": "npx",
-      "args": ["-y", "ultra-jira-mcp"],
+      "command": "ultra-jira-mcp",
+      "args": [],
       "env": {
         "JIRA_HOST": "https://yourcompany.atlassian.net",
         "JIRA_EMAIL": "your-email@example.com",
@@ -81,6 +83,8 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
   }
 }
 ```
+
+If the client can't start it (GUI apps such as Claude Desktop don't load your shell's PATH), use absolute paths: `"command"` is the output of `which node`, and `"args"` is `["<npm root -g>/ultra-jira-mcp/build/index.js"]`, with the output of `npm root -g` filled in.
 
 ### Docker
 
@@ -246,8 +250,10 @@ The same `jira-cli` binary works without an MCP server. Set `JIRA_HOST` / `JIRA_
 export JIRA_HOST=https://yourcompany.atlassian.net
 export JIRA_EMAIL=you@example.com
 export JIRA_API_TOKEN=...
-npx -y -p github:criblio/ultra-jira-mcp jira-cli issue.get --issueIdOrKey=PROJ-1
+jira-cli issue.get --issueIdOrKey=PROJ-1
 ```
+
+Without a global install, `npx -y -p ultra-jira-mcp jira-cli issue.get --issueIdOrKey=PROJ-1` runs the same command.
 
 The CLI auto-selects between **bridge mode** (`JIRA_MCP_SOCKET` set, talks to a running server) and **direct mode** (no socket, builds a `JiraClient` in-process). Same trim + ref output either way; credentials never leave the CLI's `process.env`, so they don't enter the agent's context.
 
@@ -256,7 +262,7 @@ The server serves its skill (`skills/jira`: `SKILL.md` plus references for writi
 For hosts that can't load skills from servers (`claude -p`, the Agent SDK, other agents), install the same files once:
 
 ```bash
-npx -y -p github:criblio/ultra-jira-mcp jira-cli install-skill
+jira-cli install-skill
 ```
 
 This writes `~/.claude/skills/jira/`. `--check` reports whether an installed copy is out of date (exit 1), `--force` updates it, and `--print` dumps the files without writing. If your client loads the skill from the server, remove an installed copy so the agent doesn't see two.

@@ -76,7 +76,7 @@ and `npx jira-cli <op>` works without any MCP server in the picture.
 
 ## What lives where (toolkit vs. this repo)
 
-This split was the entire point of [PR #210](https://github.com/scottlepp/ultra-jira-mcp/pull/210)
+This split was the entire point of [PR #210](https://github.com/criblio/ultra-jira-mcp/pull/210)
 (toolkit migration). Don't blur it:
 
 - **In `ultra-mcp-toolkit`**: vendor-agnostic primitives —

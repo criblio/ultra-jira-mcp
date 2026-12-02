@@ -49,9 +49,11 @@ describe("skills/jira", () => {
     expect(hub).toContain("jira-cli status");
     expect(hub).toContain("JIRA_MCP_SOCKET=<socketAddress>");
     expect(hub).toContain('"No running jira MCP server was found for\nthis session ...');
-    // Points at main: the old #codeapi branch predates markdown→ADF and
-    // JSON parsing of --fields=@file.
-    expect(hub).toContain("npx -y -p github:criblio/ultra-jira-mcp jira-cli");
+    // The npm package, not a github: spec: npx reinstalls a github: spec
+    // from its branch head, whose dependencies a lagging registry mirror
+    // may not have yet.
+    expect(hub).toContain("npx -y -p ultra-jira-mcp jira-cli");
+    expect(hub).not.toContain("github:");
     const writing = await read("references/writing.md");
     expect(writing).toContain("jira-cli issue.create --fields=@/tmp/issue.json");
     // issue.create has no such flags; the CLI rejects unknown ones (#301).

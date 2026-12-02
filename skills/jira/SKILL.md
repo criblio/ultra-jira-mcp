@@ -17,7 +17,9 @@ description: >-
   was found, prefix commands with the `JIRA_MCP_SOCKET=<socketAddress>` that
   `jira_code_api` returned.
 - **Standalone**, with credentials in the environment (see Credentials):
-  `npx -y -p github:criblio/ultra-jira-mcp jira-cli <op> [--flag=value ...]`
+  `jira-cli <op> [--flag=value ...]` after `npm install -g ultra-jira-mcp`,
+  or `npx -y -p ultra-jira-mcp jira-cli <op> [--flag=value ...]` without
+  installing.
 
 When a call fails, read its error before reaching for a different Jira
 client: it says whether the server or the credentials are missing.

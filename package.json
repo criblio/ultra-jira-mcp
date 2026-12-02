@@ -1,6 +1,6 @@
 {
   "name": "ultra-jira-mcp",
-  "version": "2.11.1",
+  "version": "2.11.2",
   "description": "MCP server for Jira Cloud - provides AI models with full access to Jira functionality",
   "repository": {
     "type": "git",
