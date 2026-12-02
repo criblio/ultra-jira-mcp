@@ -53,7 +53,28 @@ export interface ToolFilterConfig {
   // Manifest operation names like "issue.delete", "vote.add",
   // "permissions.mine". Empty = no actions disabled.
   disabledActions: string[];
+  // Operations that run only after the user confirms them. Absent (as
+  // in hand-built configs) means none; parseToolFilter fills in
+  // DEFAULT_CONFIRM_ACTIONS when JIRA_CONFIRM_ACTIONS is unset.
+  confirmActions?: string[];
 }
+
+// Deletes and removals ask the user first by default. Hosts grant tool
+// permissions per tool, so allowing jira_issue (or jira-cli) allows its
+// deletes too; this puts a person between the agent and data loss.
+export const DEFAULT_CONFIRM_ACTIONS: readonly string[] = [
+  "issue.delete",
+  "comment.delete",
+  "attachment.delete",
+  "project.delete",
+  "board.delete",
+  "sprint.delete",
+  "worklog.delete",
+  "filter.delete",
+  "issueLink.delete",
+  "watcher.remove",
+  "vote.remove",
+];
 
 export interface JiraConfig {
   host: string;
@@ -140,10 +161,56 @@ function parseToolFilter(): ToolFilterConfig {
   // unknown ops on first use.
   const disabledActions = splitCsv(process.env.JIRA_DISABLED_ACTIONS);
 
+  // Unset means the default list; any value, empty included, replaces it.
+  const confirmEnv = process.env.JIRA_CONFIRM_ACTIONS;
+  const confirmActions = confirmEnv === undefined ? [...DEFAULT_CONFIRM_ACTIONS] : splitCsv(confirmEnv);
+
   return {
     enabledCategories: validCategories,
     disabledActions,
+    confirmActions,
   };
+}
+
+// Settings every session of a shared HTTP server has in common. The
+// credentials come per session from request headers instead.
+export type JiraServerConfig = Omit<JiraConfig, "email" | "apiToken" | "tokenType">;
+
+export function getServerConfig(): JiraServerConfig {
+  const host = process.env.JIRA_HOST;
+  if (!host) {
+    throw new Error(
+      "Missing required environment variable: JIRA_HOST\n\n" +
+        "  JIRA_HOST - Your Jira instance URL (e.g., https://yourcompany.atlassian.net)",
+    );
+  }
+  return {
+    host: host.replace(/\/+$/, ""),
+    cloudId: process.env.JIRA_CLOUD_ID,
+    toolMode: parseToolMode(process.env.JIRA_TOOL_MODE),
+    toolFilter: parseToolFilter(),
+  };
+}
+
+export function withCredentials(
+  base: JiraServerConfig,
+  email: string,
+  apiToken: string,
+): JiraConfig {
+  return { ...base, email, apiToken, tokenType: detectTokenType(apiToken) };
+}
+
+// Typed so jira-cli can tell "no credentials" apart from other config
+// errors: in code-api sessions the usual cause is a missing
+// JIRA_MCP_SOCKET, not missing credentials, and the message has to say so.
+export class MissingConfigError extends Error {
+  constructor(
+    readonly missing: string[],
+    message: string,
+  ) {
+    super(message);
+    this.name = "MissingConfigError";
+  }
 }
 
 export function getConfig(): JiraConfig {
@@ -161,7 +228,8 @@ export function getConfig(): JiraConfig {
   if (!apiToken) missing.push("JIRA_API_TOKEN");
 
   if (missing.length > 0) {
-    throw new Error(
+    throw new MissingConfigError(
+      missing,
       `Missing required environment variables: ${missing.join(", ")}\n\n` +
         "Please set the following environment variables:\n" +
         "  JIRA_HOST     - Your Jira instance URL (e.g., https://yourcompany.atlassian.net)\n" +
@@ -170,7 +238,8 @@ export function getConfig(): JiraConfig {
         "  JIRA_CLOUD_ID  - (Optional) Cloud ID for scoped tokens, will be auto-fetched if not provided\n" +
         "  JIRA_TOOL_MODE - (Optional) 'classic' (default) or 'code-api'\n" +
         "  JIRA_ENABLED_CATEGORIES - (Optional) comma-separated tool categories (e.g. 'issue,search,comment'). Unset = all enabled.\n" +
-        "  JIRA_DISABLED_ACTIONS - (Optional) comma-separated manifest operation names (e.g. 'issue.delete,project.delete')."
+        "  JIRA_DISABLED_ACTIONS - (Optional) comma-separated manifest operation names (e.g. 'issue.delete,project.delete').\n" +
+        "  JIRA_CONFIRM_ACTIONS - (Optional) operations that ask the user first. Unset = the 11 deletes/removals; empty = none."
     );
   }
 

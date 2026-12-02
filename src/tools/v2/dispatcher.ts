@@ -22,7 +22,7 @@ import {
   FULL_META_KEY as TOOLKIT_FULL_META_KEY,
   ToolError,
   type ConsolidatedToolDef as ToolkitConsolidatedToolDef,
-} from "@scottlepper/mcp-toolkit/tool";
+} from "ultra-mcp-toolkit/tool";
 
 export { ToolError };
 
@@ -83,9 +83,9 @@ export function buildInputSchema(tool: ConsolidatedTool): unknown {
   // Per-field collected JSON Schemas keyed by field name. We collect
   // every action's contribution so that fields whose type differs
   // across actions (e.g. jira_issue.fields is a CSV string for `get`
-  // but a record for `create`) are surfaced as a oneOf at the
+  // but a record for `create`) are surfaced as an anyOf at the
   // property level instead of silently first-wins. Top-level oneOf
-  // is what the Anthropic API rejects; nested oneOf under a property
+  // is what the Anthropic API rejects; nested anyOf under a property
   // is fine.
   const collected: Record<string, unknown[]> = {};
   const actionNames: string[] = [];
@@ -110,9 +110,12 @@ export function buildInputSchema(tool: ConsolidatedTool): unknown {
       if (key === "action") continue;
       const js = zodFieldToJsonSchema(sub);
       const seen = collected[key];
+      // Compare shapes without descriptions: `create`'s described
+      // `fields` record and `update`'s undescribed one are the same
+      // shape and must not become two variants.
       if (!seen) {
         collected[key] = [js];
-      } else if (!seen.some((s) => deepEqual(s, js))) {
+      } else if (!seen.some((s) => deepEqual(withoutDescription(s), withoutDescription(js)))) {
         seen.push(js);
       }
       (isOptionalZod(sub) ? optional : required).push(key);
@@ -126,7 +129,10 @@ export function buildInputSchema(tool: ConsolidatedTool): unknown {
 
   const merged: Record<string, unknown> = {};
   for (const [key, variants] of Object.entries(collected)) {
-    merged[key] = variants.length === 1 ? variants[0] : { oneOf: variants };
+    // anyOf, not oneOf: MCP SDK v2's McpServer validates arguments
+    // against this schema, and oneOf rejects a value that matches more
+    // than one variant.
+    merged[key] = variants.length === 1 ? variants[0] : { anyOf: variants };
   }
 
   const description = [
@@ -162,7 +168,13 @@ export function buildInputSchema(tool: ConsolidatedTool): unknown {
 // Structural equality for the small JSON Schema fragments produced
 // by zodFieldToJsonSchema. Used to dedupe collected variants per
 // field — two actions with the same shape contribute one entry, two
-// with divergent shapes contribute a oneOf.
+// with divergent shapes contribute an anyOf.
+function withoutDescription(schema: unknown): unknown {
+  if (!schema || typeof schema !== "object") return schema;
+  const { description: _description, ...rest } = schema as Record<string, unknown>;
+  return rest;
+}
+
 function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== typeof b || a === null || b === null) return false;
@@ -257,12 +269,12 @@ function zodFieldToJsonSchema(schema: ZodType): unknown {
       return { type: "object", additionalProperties: true, ...tail };
     case "ZodUnion": {
       // Render each constituent as its own JSON Schema and combine
-      // via oneOf. Without this case, fields like
+      // via anyOf. Without this case, fields like
       // z.union([z.string(), z.array(z.string())]) would emit only
       // their description with no type info, leaving agents unable
       // to satisfy the schema.
       const opts = zodDef(inner).options ?? [];
-      return { oneOf: opts.map(zodFieldToJsonSchema), ...tail };
+      return { anyOf: opts.map(zodFieldToJsonSchema), ...tail };
     }
     case "ZodAny":
     case "ZodUnknown":

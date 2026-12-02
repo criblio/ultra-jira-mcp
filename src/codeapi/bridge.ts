@@ -2,7 +2,7 @@
 //
 // All socket handling, wire format, connection lifecycle, and the
 // invoke→sandbox dispatch loop live in
-// `@scottlepper/mcp-toolkit/bridge`. This module:
+// `ultra-mcp-toolkit/bridge`. This module:
 //
 //   1. Pins the address to a `jmcp-<hash>.sock` filename under
 //      ${TMPDIR} when the session-cache path is too long for
@@ -22,8 +22,9 @@ import {
   invokeAndSandbox as toolkitInvokeAndSandbox,
   defaultBridgeAddress as toolkitDefaultBridgeAddress,
   type BridgeAddress,
+  type BridgeConfirmOpts,
   type BridgeServer,
-} from "@scottlepper/mcp-toolkit/bridge";
+} from "ultra-mcp-toolkit/bridge";
 import type { JiraClient } from "../auth/jira-client.js";
 import { makeJiraExecutor, type Manifest } from "../core/manifest.js";
 import { jiraSandbox } from "../core/sandbox.js";
@@ -49,6 +50,7 @@ export interface StartBridgeOpts {
   client: JiraClient;
   address?: BridgeAddress;
   disabledActions?: readonly string[];
+  confirm?: BridgeConfirmOpts;
 }
 
 export async function startBridge(
@@ -65,6 +67,7 @@ export async function startBridge(
     // do not pass disabledActions to the toolkit (its check would run
     // first and throw a generic message).
     execute: makeJiraExecutor(opts.disabledActions),
+    confirm: opts.confirm,
   });
 }
 

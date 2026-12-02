@@ -114,13 +114,19 @@ jobs:
         id: pr-review-agent
         run: npx tsx scripts/agents/src/agents/pr-review-agent.ts
         env:
-          # PAT_TOKEN allows APPROVE/REQUEST_CHANGES (GITHUB_TOKEN can't approve)
-          GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
+          # The job's own token, not a PAT: the agent can't approve (see
+          # getTools in pr-review-agent.ts), so it needs nothing a PAT adds,
+          # and reviews post as github-actions[bot] rather than as a person.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr-number.outputs.pr_number }}
           PR_DIFF_FILE: pr-diff.patch
           FOCUS_AREAS: ${{ inputs.focus_areas || 'security,logic,tests' }}
           SUGGEST_TESTS: ${{ inputs.suggest_tests || 'true' }}
+          # Cribl StreamAI gateway (staging org) — tried first; any failure falls
+          # through to the providers below.
+          CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
+          CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
           # AI Provider API Keys — router uses the first available.
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

@@ -1,4 +1,5 @@
-import { ToolSet } from 'ai';
+import { ToolSet, tool } from 'ai';
+import { z } from 'zod';
 import { BaseAgent } from './base-agent.js';
 import {
   AgentContext,
@@ -35,11 +36,37 @@ export class PRReviewAgent extends BaseAgent<PRReviewAgentInput, PRReviewAgentOu
   }
 
   getTools(context: AgentContext): ToolSet {
-    // Only provide createReview tool - files are pre-fetched and passed as input
-    const githubTools = createGitHubTools(context.repoOwner, context.repoName);
+    // The diff comes from anyone who can open a PR, so assume an injection
+    // can steer the model. The model therefore can't choose which PR to
+    // review (it could otherwise act on a different PR), can't approve
+    // (an approval from this token could count toward branch protection),
+    // and can't enable auto-merge. COMMENT and REQUEST_CHANGES only.
+    const prNumber = context.prNumber;
+    if (!prNumber) throw new Error('PR review requires context.prNumber');
+    const { createReview } = createGitHubTools(context.repoOwner, context.repoName);
 
     return {
-      createReview: githubTools.createReview,
+      createReview: tool({
+        description: `Submit your review of PR #${prNumber}, with optional inline comments.`,
+        inputSchema: z.object({
+          body: z.string().describe('Review summary'),
+          event: z
+            .enum(['REQUEST_CHANGES', 'COMMENT'])
+            .describe('REQUEST_CHANGES for critical or high issues, otherwise COMMENT'),
+          comments: z
+            .array(
+              z.object({
+                path: z.string().describe('File path'),
+                line: z.number().describe('Line number in the diff to comment on'),
+                body: z.string().describe('Comment text'),
+              })
+            )
+            .optional()
+            .describe('Inline comments on specific lines of code'),
+        }),
+        execute: (args, options) =>
+          createReview.execute!({ ...args, prNumber, enableAutoMerge: false }, options),
+      }),
     };
   }
 
@@ -66,7 +93,6 @@ When you find specific issues in the code, create inline comments using the comm
 - Be specific about what's wrong and how to fix it
 - Example format:
   createReview({
-    prNumber: 123,
     body: "Found 3 issues that need attention",
     event: "REQUEST_CHANGES",
     comments: [
@@ -133,7 +159,7 @@ Instructions:
    - What the issue is and how to fix it
 4. Use createReview to submit your review with:
    - body: Overall summary of your findings
-   - event: APPROVE (no issues), REQUEST_CHANGES (critical/high issues), or COMMENT (minor suggestions)
+   - event: REQUEST_CHANGES (critical/high issues) or COMMENT (everything else, including no issues)
    - comments: Array of inline comments for each specific issue found
      Example: [
        { path: "src/auth.ts", line: 15, body: "SQL injection vulnerability. Use parameterized queries." },
@@ -182,6 +208,20 @@ Use GitHub API tools for file access - they work without local checkout.`;
       this.log('info', 'Agent text response', { text });
       this.log('info', 'Tool calls made', { toolCalls });
 
+      // Some models write the review as text and never call createReview
+      // (cribl/auto routes to some that do), which leaves the PR with
+      // nothing. Post the text as a COMMENT review through the same pinned
+      // tool, and fail the run if no review lands so the check shows it.
+      const posted = toolCalls.some(
+        (c) => c.name === 'createReview' && (c.result as { success?: boolean })?.success
+      );
+      if (!posted) {
+        const fallback = await this.postTextReview(text, reviewContext);
+        if (!fallback.success) {
+          return this.errorResult('REVIEW_NOT_POSTED', fallback.error, false);
+        }
+      }
+
       // Extract results from the review
       const issues: ReviewIssue[] = [];
       const suggestions: ReviewSuggestion[] = [];
@@ -216,6 +256,26 @@ Use GitHub API tools for file access - they work without local checkout.`;
     }
   }
 
+  /** Post the model's text as a COMMENT review on the PR under review. */
+  private async postTextReview(
+    text: string,
+    context: AgentContext
+  ): Promise<{ success: true } | { success: false; error: string }> {
+    const body = text.trim();
+    if (!body) {
+      return { success: false, error: 'The model neither called createReview nor wrote a review' };
+    }
+    this.log('warn', 'Model did not post a review; posting its text as a COMMENT review');
+    const result = (await this.getTools(context).createReview.execute!(
+      // GitHub caps a review body at 65,536 characters.
+      { body: truncateReview(body), event: 'COMMENT' },
+      { toolCallId: 'text-fallback', messages: [] }
+    )) as { success?: boolean; error?: string };
+    return result?.success
+      ? { success: true }
+      : { success: false, error: `Posting the review failed: ${result?.error ?? 'unknown error'}` };
+  }
+
   private parseReviewResponse(
     text: string,
     toolCalls: Array<{ name: string; args: unknown; result: unknown }>
@@ -235,9 +295,7 @@ Use GitHub API tools for file access - they work without local checkout.`;
     for (const call of toolCalls) {
       if (call.name === 'createReview') {
         const args = call.args as { event?: string };
-        if (args.event === 'APPROVE') {
-          approval = 'approve';
-        } else if (args.event === 'REQUEST_CHANGES') {
+        if (args.event === 'REQUEST_CHANGES') {
           approval = 'request_changes';
         }
       }
@@ -327,6 +385,13 @@ Use GitHub API tools for file access - they work without local checkout.`;
 
     return parts.join('\n');
   }
+}
+
+const REVIEW_BODY_LIMIT = 60_000;
+
+function truncateReview(body: string): string {
+  if (body.length <= REVIEW_BODY_LIMIT) return body;
+  return body.slice(0, REVIEW_BODY_LIMIT) + '\n\n_[Review truncated]_';
 }
 
 // CLI entry point

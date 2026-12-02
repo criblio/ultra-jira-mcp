@@ -119,14 +119,26 @@ function runCli(
 // --- Tests -----------------------------------------------------------
 
 describe("jira-cli", () => {
-  it("--help prints the operation listing", async () => {
+  it("--help lists categories with their op names", async () => {
     const r = await runCli(["--help"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("jira-cli");
-    expect(r.stdout).toContain("Operations:");
-    // Spot-check a few well-known ops are in the listing.
-    expect(r.stdout).toContain("issue.get");
-    expect(r.stdout).toContain("search.issues");
+    expect(r.stdout).toContain("jira-cli <category> --help");
+    expect(r.stdout).toMatch(/^ {2}issue +get, create, update, delete/m);
+    expect(r.stdout).toMatch(/^ {2}search +issues/m);
+    // Descriptions wait for `<category> --help`; that's the saving.
+    expect(r.stdout).not.toContain("Operations:");
+    expect(r.stdout.length).toBeLessThan(3000);
+  });
+
+  it("<category> --help and --help --all list operations", async () => {
+    const cat = await runCli(["issue", "--help"]);
+    expect(cat.code).toBe(0);
+    expect(cat.stdout).toMatch(/issue\.get +\S/);
+    expect(cat.stdout).not.toContain("search.issues");
+    const all = await runCli(["--help", "--all"]);
+    expect(all.stdout).toContain("Operations:");
+    expect(all.stdout).toContain("issue.get");
+    expect(all.stdout).toContain("search.issues");
   });
 
   it("<op> --help prints that op's parameters", async () => {
@@ -154,16 +166,46 @@ describe("jira-cli", () => {
     expect(r.stderr).toContain("bogusFlag");
   });
 
-  it("falls through to direct mode when JIRA_MCP_SOCKET is unset and surfaces the missing-creds error", async () => {
-    // No socket, no Jira creds → direct mode kicks in, getConfig()
-    // detects the missing env vars, and the CLI surfaces that error
-    // with exit code 1. The error message names the missing vars so
-    // the user knows what to set.
+  it("falls through to direct mode when JIRA_MCP_SOCKET is unset and points at the socket before credentials", async () => {
+    // No socket, no Jira creds → direct mode kicks in and getConfig()
+    // finds the creds missing. In code-api sessions the real cause is
+    // a dropped JIRA_MCP_SOCKET prefix, so the error leads with that and
+    // names jira_code_api; a bare "missing JIRA_API_TOKEN" sent agents
+    // off to other Jira clients.
     const r = await runCli(["issue.get", "--issueIdOrKey=ABC-1"]);
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("Missing required environment variables");
-    expect(r.stderr).toContain("JIRA_HOST");
-    expect(r.stderr).toContain("JIRA_API_TOKEN");
+    expect(r.stderr).toContain("NotConnected: No running jira MCP server was found for this session");
+    expect(r.stderr).toContain("missing JIRA_HOST, JIRA_EMAIL, JIRA_API_TOKEN");
+    expect(r.stderr).toContain("jira_code_api");
+    expect(r.stderr.indexOf("jira_code_api")).toBeLessThan(r.stderr.indexOf("standalone use"));
+  });
+
+  it("names only the credentials that are actually missing", async () => {
+    const r = await runCli(["issue.get", "--issueIdOrKey=ABC-1"], {
+      JIRA_HOST: "https://example.atlassian.net",
+      JIRA_EMAIL: "someone@example.com",
+    });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("direct mode is missing JIRA_API_TOKEN.");
+  });
+
+  it("reports a stale JIRA_MCP_SOCKET instead of a bare connection error", async () => {
+    const r = await runCli(["issue.get", "--issueIdOrKey=ABC-1"], {
+      JIRA_MCP_SOCKET: "/tmp/jira-mcp-test-no-such-dir/ipc.sock",
+    });
+    expect(r.code).toBe(1);
+    // The toolkit's CLI handles this now: with discovery off (vitest
+    // env) there's no running server to fall back to.
+    expect(r.stderr).toContain("points at /tmp/jira-mcp-test-no-such-dir/ipc.sock, which no longer exists");
+    expect(r.stderr).toContain("call its jira_code_api tool");
+    expect(r.stderr).not.toContain("SocketError");
+  });
+
+  it("--help still works with a stale JIRA_MCP_SOCKET", async () => {
+    const r = await runCli(["--help"], { JIRA_MCP_SOCKET: "/tmp/jira-mcp-test-no-such-dir/ipc.sock" });
+    expect(r.code).toBe(0);
+    const op = await runCli(["issue.get", "--help"], { JIRA_MCP_SOCKET: "/tmp/jira-mcp-test-no-such-dir/ipc.sock" });
+    expect(op.code).toBe(0);
   });
 
   it("--help in direct mode (no socket, no creds) still works", async () => {
@@ -218,13 +260,14 @@ describe("jira-cli", () => {
     // Subprocess-level smoke test for the meta-command dispatch path.
     // Touches the real CLI bin to confirm: (a) `install-skill` is
     // recognized as a positional, (b) bare boolean `--print` parses
-    // without erroring, (c) skill content lands on stdout. The
-    // detailed install behaviours (write/refuse/overwrite) are
-    // covered in install-skill.test.ts.
+    // without erroring, (c) every file of skills/jira lands on stdout.
+    // Install, refuse, overwrite, and --check are covered by the
+    // toolkit's install-skill tests.
     const r = await runCli(["install-skill", "--print"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("name: jira");
+    expect(r.stdout).toContain("==> SKILL.md <==\n---\nname: jira");
     expect(r.stdout).toContain("jira-cli --help");
+    expect(r.stdout).toContain("==> references/writing.md <==");
   });
 
   it("install-skill --help prints subcommand help, not operation help", async () => {

@@ -10,6 +10,8 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { getConfig } from './config.js';
 
+export const CRIBL_STREAMAI_PROVIDER = 'cribl-streamai';
+
 // GitHub Models API endpoint
 const GITHUB_MODELS_BASE_URL = 'https://models.github.ai/inference';
 
@@ -74,6 +76,27 @@ export class ModelRouter {
 
     // Priority order: GitHub Models first (default), then free tiers, then paid options
     const providerConfigs: ModelProvider[] = [
+      // -1. Cribl StreamAI gateway - first choice when configured. It accepts only
+      // `cribl/auto` and picks the upstream model itself. The AI SDK appends
+      // `/messages` to baseURL, so it needs the `/v1` that Claude Code omits.
+      {
+        name: CRIBL_STREAMAI_PROVIDER,
+        priority: -1,
+        createModel: () => {
+          if (!config.criblAiGatewayUrl || !config.criblAiGatewayApiKey) return null;
+          try {
+            const root = config.criblAiGatewayUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+            const gateway = createAnthropic({
+              baseURL: `${root}/v1`,
+              apiKey: config.criblAiGatewayApiKey,
+            });
+            return gateway('cribl/auto');
+          } catch {
+            return null;
+          }
+        },
+      },
+
       // 0. GitHub Models - Default provider, uses GITHUB_TOKEN for auth (no additional API key needed)
       // Note: Claude models are NOT available - use OpenAI, Meta, Mistral, xAI, or DeepSeek models
       {

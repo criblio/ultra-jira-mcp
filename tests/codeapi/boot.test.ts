@@ -1,5 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { discoverBridgeAddress } from "ultra-mcp-toolkit/bridge";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,6 +54,25 @@ afterEach(async () => {
 // --- Tests -----------------------------------------------------------
 
 describe("bootCodeApi", () => {
+  it("publishes the bridge for discovery so jira-cli finds it without JIRA_MCP_SOCKET", async () => {
+    // Host shells don't inherit JIRA_MCP_SOCKET from this process; the
+    // toolkit CLI looks up this record instead (namespace = the socket
+    // env var it's configured with).
+    const tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "jira-disc-")));
+    const discovery = { rootDir: tmp, env: { CLAUDE_CODE_SESSION_ID: "jira-boot-test" }, cwd: tmp };
+    const booted = await bootCodeApi({ client: makeMockClient(), cleanupSessions: false, discovery });
+    try {
+      expect(await discoverBridgeAddress({ ...discovery, namespace: "JIRA_MCP_SOCKET", cwd: "/" })).toMatchObject({
+        address: booted.bridge.address,
+        via: "session",
+      });
+    } finally {
+      await booted.bridge.close();
+    }
+    expect(await discoverBridgeAddress({ ...discovery, namespace: "JIRA_MCP_SOCKET" })).toBeUndefined();
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
   it("starts the bridge and publishes JIRA_MCP_SOCKET", async () => {
     // boot no longer generates anything per session — the jira-cli
     // binary ships statically (built by `tsc` at npm run build time).

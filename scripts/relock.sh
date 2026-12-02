@@ -46,8 +46,14 @@ echo "relock: regenerating package-lock.json in ${NODE_IMAGE} (matches CI)…"
 # --package-lock-only: rewrite the lockfile without building node_modules.
 # --ignore-scripts: don't run install hooks (the prepare build) — we only
 # want the dependency graph resolved.
+# npm 11 rather than the image's bundled npm 10, whose arborist can
+# crash resolving vitest's peer set ("Cannot read properties of null
+# (reading 'edgesOut')"). The lockfile still installs with npm 10's
+# `npm ci`. Pinned so a new npm release can't change the output and fail
+# relock:check on an unchanged tree; same version as ultra-mcp-toolkit.
+NPM_VERSION="11.21.3"
 docker run --rm -v "${REPO_ROOT}":/app -w /app "${NODE_IMAGE}" \
-  npm install --package-lock-only --ignore-scripts >/dev/null
+  npx -y "npm@${NPM_VERSION}" install --package-lock-only --ignore-scripts >/dev/null
 
 if [[ "$CHECK" == "1" ]]; then
   AFTER="$(shasum package-lock.json | awk '{print $1}')"

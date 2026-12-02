@@ -3,15 +3,23 @@
 Token-efficient MCP server **and** CLI for Jira Cloud (published as
 `ultra-jira-mcp` on npm; the server bin is `ultra-jira-mcp` —
 `jira-mcp` remains as an alias — and the CLI bin is `jira-cli`).
-Built on `@scottlepper/mcp-toolkit` — generic MCP plumbing lives in the
+Built on `ultra-mcp-toolkit` — generic MCP plumbing lives in the
 toolkit; this repo owns Jira-specific code only.
 
 ## Layout
 
-- `src/index.ts` — MCP stdio server entry. Wires the two modes
-  (classic / code-api) to the toolkit's `startStdioServer`.
+- `src/index.ts` — MCP server entry. Picks the transport from
+  `JIRA_MCP_TRANSPORT`: stdio (default) wires the two modes
+  (classic / code-api) to the toolkit's `startStdioServer`; `http`
+  starts the shared server in `src/http-server.ts`.
+- `src/server.ts` — `createJiraServer`, the MCP `Server` with its
+  tool and resource handlers. stdio builds one; HTTP builds one per
+  session.
+- `src/http-server.ts` — shared streamable-HTTP mode on the toolkit's
+  `startHttpServer`. Each session's Jira credentials come from its
+  `Jira-Email` / `Jira-Api-Token` request headers. Classic mode only.
 - `src/cli/index.ts` — `jira-cli` entry. Delegates argv parsing, help,
-  bridge round-trip, and `install-skill` to `mcp-toolkit/cli`.
+  bridge round-trip, and `install-skill` to `ultra-mcp-toolkit/cli`.
 - `src/core/operations.ts` — the operation manifest. One entry per
   Jira REST/Agile endpoint. Both classic tools and code-api dispatch
   read from this single source of truth.
@@ -68,10 +76,10 @@ and `npx jira-cli <op>` works without any MCP server in the picture.
 
 ## What lives where (toolkit vs. this repo)
 
-This split was the entire point of [PR #210](https://github.com/scottlepp/ultra-jira-mcp/pull/210)
+This split was the entire point of [PR #210](https://github.com/criblio/ultra-jira-mcp/pull/210)
 (toolkit migration). Don't blur it:
 
-- **In `@scottlepper/mcp-toolkit`**: vendor-agnostic primitives —
+- **In `ultra-mcp-toolkit`**: vendor-agnostic primitives —
   stdio transport, manifest type + dispatcher, generic CLI builder
   (`createCli`), bridge socket protocol, response sandboxing,
   install-skill writer.
@@ -121,10 +129,12 @@ lockfile (useful as a pre-commit / CI guard).
 
 ## Skills
 
-- **User-facing** (`src/cli/install-skill.ts` → `~/.claude/skills/jira/`):
-  teaches any Claude Code session how to drive `jira-cli`. Installed
-  via `npm run install-skill` from a local checkout or
-  `npx -y -p github:scottlepp/ultra-jira-mcp#codeapi jira-cli install-skill`.
+- **User-facing** (`skills/jira/`: `SKILL.md` + `references/`):
+  teaches an agent how to drive `jira-cli`. `createJiraServer` serves it
+  over the MCP skills extension (SDK `loadSkills` + `attach`);
+  `jira-cli install-skill` writes the same directory to
+  `~/.claude/skills/jira/` for hosts that can't load skills from servers.
+  `tests/skill.test.ts` checks every CLI example against the manifest.
 - **Contributor** (`.claude/skills/jira-mcp-dev/`): auto-loaded when
   working inside this repo. Teaches the layered architecture, the
   toolkit boundary, and where to add new operations.
@@ -139,6 +149,6 @@ lockfile (useful as a pre-commit / CI guard).
   `tests/codeapi/`, `tests/tools/`). New manifest entries get a
   smoke test that exercises the dispatcher path; new trims get a
   fixture-based unit test.
-- Don't reach into `node_modules/@scottlepper/mcp-toolkit/` to patch
+- Don't reach into `node_modules/ultra-mcp-toolkit/` to patch
   toolkit code from this repo. If the toolkit needs a change, change
   it there.

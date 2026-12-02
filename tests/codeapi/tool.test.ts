@@ -7,15 +7,15 @@ import {
 } from "../../src/codeapi/tool.js";
 
 describe("jiraCodeApiToolDefinition", () => {
-  it("uses the canonical tool name and an empty input schema", () => {
+  it("uses the canonical tool name and takes only the optional confirm input", () => {
     expect(jiraCodeApiToolDefinition.name).toBe(JIRA_CODE_API_TOOL_NAME);
     expect(jiraCodeApiToolDefinition.name).toBe("jira_code_api");
-    expect(jiraCodeApiToolDefinition.inputSchema).toEqual({
-      type: "object",
-      properties: {},
-      required: [],
-      additionalProperties: false,
-    });
+    // `confirm` is how the agent gets a --confirm-token for operations on
+    // JIRA_CONFIRM_ACTIONS; calling with no arguments still works.
+    const schema = jiraCodeApiToolDefinition.inputSchema;
+    expect(Object.keys(schema.properties)).toEqual(["confirm"]);
+    expect(schema.required).toEqual([]);
+    expect(schema.additionalProperties).toBe(false);
   });
 
   it("keeps the description tight (under 500 chars) for tool-list cost", () => {
@@ -72,5 +72,23 @@ describe("buildCodeApiToolResponse", () => {
     });
     const serialized = JSON.stringify(out);
     expect(serialized.length).toBeLessThan(1024);
+  });
+
+  it("hands out the script module with a one-process example", async () => {
+    const out = buildCodeApiToolResponse({
+      cliPath: "/tmp/jira-mcp/abcdef/cli/index.js",
+      socketAddress: "/tmp/jira-mcp/abcdef/ipc.sock",
+      modulePath: "/tmp/jira-mcp/abcdef/script.js",
+    });
+    expect(out.module).toBe("/tmp/jira-mcp/abcdef/script.js");
+    expect(out.usage).toContain('import { call } from "/tmp/jira-mcp/abcdef/script.js"');
+    expect(out.usage).toContain('call("issue.get", { issueIdOrKey: "PROJ-1" })');
+    expect(JSON.stringify(out).length).toBeLessThan(1300);
+    // The module exists at the path boot hands out and exports the API.
+    const { defaultModulePath } = await import("../../src/codeapi/boot.js");
+    expect(defaultModulePath().endsWith("script.js")).toBe(true);
+    const mod = await import("../../src/script.js");
+    expect(typeof mod.call).toBe("function");
+    expect(typeof mod.readRef).toBe("function");
   });
 });
