@@ -14,42 +14,24 @@ config({ path: resolve(__dirname, '../../.env.local') });
 config({ path: resolve(__dirname, '../../../../.env.local') });
 config({ path: resolve(__dirname, '../../.env') });
 
-// Validate required environment variables for live API tests
-const requiredEnvVars = ['GOOGLE_API_KEY', 'GITHUB_TOKEN'];
-
-for (const envVar of requiredEnvVars) {
-  if (!process.env[envVar]) {
-    console.warn(
-      `Warning: ${envVar} is not set. Some tests may fail without this environment variable.`
-    );
-  }
-}
-
-// Set default test timeout (60 seconds for live API calls)
-if (typeof vi !== 'undefined') {
-  vi.setConfig({ testTimeout: 60000 });
-}
-
-// Export test configuration
-export const testConfig = {
-  hasGoogleApiKey: !!process.env.GOOGLE_API_KEY,
-  hasGithubToken: !!process.env.GITHUB_TOKEN,
-  testRepoOwner: process.env.TEST_REPO_OWNER || process.env.REPO_OWNER || 'test-owner',
-  testRepoName: process.env.TEST_REPO_NAME || process.env.REPO_NAME || 'test-repo',
+/**
+ * Live tests call a real model and create real issues, branches and PRs.
+ * They run only when asked for explicitly, against an explicitly named test
+ * repository: never a fallback to REPO_OWNER/REPO_NAME, which can point (via
+ * a GitHub rename redirect) at this public repository.
+ */
+export const liveTests = {
+  requested: process.env.RUN_LIVE_AGENT_TESTS === '1',
+  testRepoOwner: process.env.TEST_REPO_OWNER || '',
+  testRepoName: process.env.TEST_REPO_NAME || '',
+  hasProvider:
+    Boolean(process.env.CRIBL_AI_GATEWAY_URL && process.env.CRIBL_AI_GATEWAY_API_KEY) ||
+    Boolean(process.env.GOOGLE_API_KEY),
+  hasGithubToken: Boolean(process.env.GITHUB_TOKEN),
 };
 
-/**
- * Skip test if required environment variable is missing
- */
-export function skipIfMissingEnv(envVar: string): void {
-  if (!process.env[envVar]) {
-    console.log(`Skipping test: ${envVar} not set`);
-  }
-}
-
-/**
- * Check if all required environment variables are available for live tests
- */
+/** Whether live tests should run: requested, with everything they need. */
 export function canRunLiveTests(): boolean {
-  return testConfig.hasGoogleApiKey && testConfig.hasGithubToken;
+  const l = liveTests;
+  return l.requested && Boolean(l.testRepoOwner && l.testRepoName) && l.hasProvider && l.hasGithubToken;
 }

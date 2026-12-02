@@ -47,3 +47,31 @@ jobs:
         # JIRA_HOST / JIRA_EMAIL / JIRA_API_TOKEN are not set, so this
         # effectively runs the unit tests only in CI.
         run: npm test
+
+  # The PR review and bug fix agents have their own package. Their tests need
+  # no keys; the live ones run only with RUN_LIVE_AGENT_TESTS=1, which CI
+  # never sets.
+  agents:
+    name: Agents (scripts/agents)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scripts/agents
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: scripts/agents/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
