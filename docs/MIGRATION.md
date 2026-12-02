@@ -1,6 +1,6 @@
 # Migrating from ultra-jira-mcp v1 to v2
 
-v2 is a clean break, not a drop-in. Tools have new names, the response shape changed, and one env var got renamed. Most v1 users will spend a few minutes updating their MCP server config and then never need to think about it again. v1 is still maintained on the [`1.x` branch](https://github.com/scottlepp/ultra-jira-mcp/tree/1.x) if you'd rather stay there.
+v2 is a clean break, not a drop-in. Tools have new names, the response shape changed, and one env var got renamed. Most v1 users will spend a few minutes updating their MCP server config and then never need to think about it again. v1 is still maintained on the [`1.x` branch](https://github.com/criblio/ultra-jira-mcp/tree/1.x) if you'd rather stay there.
 
 ## What changed at a glance
 
@@ -316,7 +316,7 @@ The same `jira-cli` binary works without an MCP server. Set `JIRA_HOST` / `JIRA_
 export JIRA_HOST=https://yourcompany.atlassian.net
 export JIRA_EMAIL=you@example.com
 export JIRA_API_TOKEN=...
-npx -y -p github:criblio/ultra-jira-mcp jira-cli issue.get --issueIdOrKey=PROJ-1
+npx -y -p ultra-jira-mcp jira-cli issue.get --issueIdOrKey=PROJ-1
 ```
 
 The CLI auto-selects between bridge mode (`JIRA_MCP_SOCKET` set, talks to a running server) and direct mode (no socket, builds a JiraClient in-process and hits Jira itself). Same trim + ref behaviour either way; credentials never leave the CLI's own `process.env`, so the agent never sees them.
@@ -325,4 +325,4 @@ For Claude Code users: run `jira-cli install-skill` once to write `~/.claude/ski
 
 ## Reporting issues with the migration
 
-If you hit a v1 tool name that doesn't appear in the table above, or a v2 mapping that doesn't behave like its v1 ancestor, please file an issue at https://github.com/scottlepp/ultra-jira-mcp/issues with the v1 tool name and the args you were sending.
+If you hit a v1 tool name that doesn't appear in the table above, or a v2 mapping that doesn't behave like its v1 ancestor, please file an issue at https://github.com/criblio/ultra-jira-mcp/issues with the v1 tool name and the args you were sending.
