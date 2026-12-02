@@ -1,6 +1,5 @@
 import { generateText, LanguageModel, Tool, ToolSet, stepCountIs } from 'ai';
 import { getModel, getModelRouter } from '../model.js';
-import { CRIBL_STREAMAI_PROVIDER } from '../model-router.js';
 import { SafetyChecker } from '../validation/safety-checker.js';
 import { ChangeValidator } from '../validation/change-validator.js';
 import {
@@ -24,6 +23,14 @@ export abstract class BaseAgent<TInput, TOutput> {
 
   /** Maximum number of tool execution steps */
   protected maxSteps = 15;
+
+  /**
+   * Output tokens per model call. Set explicitly because the AI SDK caps
+   * models it doesn't recognise, such as StreamAI's `cribl/auto`, at 4,096,
+   * which can cut off a long review or a whole-file write. Current Claude and
+   * Gemini models accept this much.
+   */
+  protected maxOutputTokens = 16_000;
 
   constructor(model?: LanguageModel) {
     this.model = model || getModel();
@@ -170,6 +177,7 @@ export abstract class BaseAgent<TInput, TOutput> {
           model: this.model,
           tools: wrappedTools,
           stopWhen: stepCountIs(this.maxSteps),
+          maxOutputTokens: this.maxOutputTokens,
           system: systemPrompt,
           prompt: userPrompt,
         });
@@ -191,39 +199,27 @@ export abstract class BaseAgent<TInput, TOutput> {
         lastError = error as Error;
         const errorMessage = error instanceof Error ? error.message : String(error);
 
-        // Check if it's an API limit/rate limit/balance error that should trigger fallback
-        const isRateLimitError =
-          errorMessage.includes('rate limit') ||
-          errorMessage.includes('quota') ||
-          errorMessage.includes('429') ||
-          errorMessage.includes('402') ||
-          errorMessage.includes('too many requests') ||
-          errorMessage.includes('resource exhausted') ||
-          errorMessage.includes('Insufficient Balance') ||
-          errorMessage.includes('insufficient_quota');
-
-        // The StreamAI gateway runs on a staging org, so any failure there
-        // (5xx, timeout, DNS) falls through rather than failing the run.
-        const isGatewayError = router.getCurrentProviderName() === CRIBL_STREAMAI_PROVIDER;
-
-        // A retry restarts the whole run. If this attempt already ran a tool,
-        // it may have written files, created a branch, opened a PR or posted
-        // a review, and a restart would do it again. Only fall back when the
-        // attempt failed before any tool ran; that also keeps toolCalls and
-        // proposedChanges empty for the next provider.
+        // Any provider failure falls through to the next provider: rate
+        // limits, outages, a retired model, a bad key. Matching error text
+        // per provider proved brittle; a dead model ended the run.
+        //
+        // But a retry restarts the whole run. If this attempt already ran a
+        // tool, it may have written files, created a branch, opened a PR or
+        // posted a review, and a restart would do it again. Only fall back
+        // when the attempt failed before any tool ran; that also keeps
+        // toolCalls and proposedChanges empty for the next provider.
         const ranTools = toolCalls.length > 0;
 
-        if ((isRateLimitError || isGatewayError) && !ranTools && router.hasMoreProviders() && attempt < maxRetries - 1) {
+        if (!ranTools && router.hasMoreProviders() && attempt < maxRetries - 1) {
           this.log('warn', `${router.getCurrentProviderName()} failed, switching to next provider`, { error: errorMessage });
           this.model = router.switchToNextProvider();
           continue;
         }
 
-        if ((isRateLimitError || isGatewayError) && ranTools) {
+        if (ranTools) {
           this.log('warn', `${router.getCurrentProviderName()} failed after ${toolCalls.length} tool call(s); not retrying, since a restart would repeat them`, { error: errorMessage });
         }
 
-        // Not a rate limit error or no more providers, throw
         throw error;
       }
     }
