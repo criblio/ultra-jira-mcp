@@ -17,6 +17,22 @@ All providers listed below have free or unpaid tiers:
 
 **Why OpenRouter?** OpenRouter is particularly useful because it provides access to 300+ AI models through a single API key, including many with free tiers (marked with `:free`). This means you get access to models from Google, Meta, DeepSeek, and others without needing separate API keys for each. Plus, OpenRouter supports internal model fallback, so if one free model is rate-limited, it automatically tries the next one in your fallback chain.
 
+## Cribl StreamAI gateway (tried first)
+
+When both `CRIBL_AI_GATEWAY_URL` and `CRIBL_AI_GATEWAY_API_KEY` are set, the
+router tries Cribl's StreamAI gateway before every other provider. It calls the
+Anthropic Messages endpoint with model `cribl/auto` (the only model StreamAI
+accepts), and the gateway picks the upstream model.
+
+- `CRIBL_AI_GATEWAY_URL`: the gateway root, e.g.
+  `https://stream-ai.<workspace>.<org>.cribl-staging.cloud`. A trailing `/v1`
+  is accepted and normalized.
+- `CRIBL_AI_GATEWAY_API_KEY`: a client key from **StreamAI → Keys → Add Key**
+  in that workspace. Keys expire after at most a year, so rotate before then.
+
+The gateway runs on a staging org, so **any** error from it (not only rate
+limits) falls through to the next provider.
+
 ## Setup
 
 ### 1. Get API Keys
