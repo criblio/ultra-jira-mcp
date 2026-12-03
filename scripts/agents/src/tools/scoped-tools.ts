@@ -45,10 +45,11 @@ async function realTarget(workingDir: string, filePath: string): Promise<string>
 
 /**
  * writeFile and stageFiles limited to WRITABLE_DIRS, by where the write
- * really lands: a PR branch the agent edits could carry symlinks. A
+ * really lands: a PR branch the agent edits could carry symlinks, and a
  * symlinked directory (src/alias -> ../.claude) would otherwise take a
- * write outside the allowed directories, and a symlinked file would take
- * it anywhere, since the toolkit checks only the parent directory.
+ * write outside the allowed directories. Since ultra-mcp-toolkit 1.7.0 the
+ * toolkit keeps every write inside the working dir itself; the symlink
+ * checks here stay as a second layer, and the directory scope is ours.
  */
 export function createScopedWriteTools(workingDir: string): Pick<ToolSet, 'writeFile' | 'stageFiles'> {
   const files = createFileTools(workingDir);

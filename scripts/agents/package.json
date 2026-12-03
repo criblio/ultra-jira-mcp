@@ -23,7 +23,7 @@
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-gfm": "^3.1.0",
     "micromark-extension-gfm": "^3.0.0",
-    "ultra-mcp-toolkit": "^1.6.3",
+    "ultra-mcp-toolkit": "^1.7.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
