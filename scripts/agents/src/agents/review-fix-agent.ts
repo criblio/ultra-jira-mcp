@@ -35,6 +35,11 @@ import { untrustedTag, visibleIssueText } from '../validation/untrusted-text.js'
 export const REVIEW_FIX_LABEL = 'auto-fix-review';
 /** Starts every reply, so a later run skips threads already answered. */
 export const REPLY_MARKER = '<!-- jira-mcp-review-fix -->';
+/**
+ * The first visible line of every reply. Every agent posts as
+ * github-actions[bot], so this tells the reply from the review it answers.
+ */
+export const REPLY_SIGNATURE = '**Follow-up agent**';
 export const MAX_FINDINGS = 20;
 const MAX_COMMENT_CHARS = 4_000;
 
@@ -131,7 +136,14 @@ export class ReviewFixAgent extends BaseAgent<ReviewFixInput, ReviewFixOutput> {
           if (fixed && !FIXABLE.has(verdict)) return { success: false, error: `A finding marked ${verdict} cannot be fixed` };
           const check = this.safetyChecker.checkPRMetadata({ body: explanation });
           if (!check.safe) return { success: false, error: `Reply rejected: ${check.reason}` };
-          const body = [REPLY_MARKER, `**${VERDICT_TEXT[verdict]}**${fixed ? ' Fixed in the latest commit.' : ''}`, '', explanation].join('\n');
+          const body = [
+            REPLY_MARKER,
+            REPLY_SIGNATURE,
+            '',
+            `**${VERDICT_TEXT[verdict]}**${fixed ? ' Fixed in the latest commit.' : ''}`,
+            '',
+            explanation,
+          ].join('\n');
           try {
             await octokit.pulls.createReplyForReviewComment({
               owner: context.repoOwner,

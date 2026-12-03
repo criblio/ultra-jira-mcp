@@ -89,6 +89,21 @@ describe('PR review agent tools', () => {
     expect(schema.safeParse({ body: 'no', event: 'REQUEST_CHANGES' }).success).toBe(true);
   });
 
+  // Every agent posts as github-actions[bot], so each says who it is.
+  it('signs the review and each inline comment', async () => {
+    await tools().createReview.execute!(
+      { body: 'Summary', event: 'COMMENT', comments: [{ path: 'src/a.ts', line: 3, body: 'Off by one.' }] },
+      { toolCallId: 't', messages: [] }
+    );
+    expect(github.createReview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: '**Review agent**\n\nSummary',
+        comments: [{ path: 'src/a.ts', line: 3, body: '**Review agent**\n\nOff by one.' }],
+      }),
+      expect.anything()
+    );
+  });
+
   it('reviews the PR under review, whatever PR number the model asks for', async () => {
     const review = tools().createReview;
     await review.execute!(
@@ -124,10 +139,10 @@ describe('Bug fix agent tools', () => {
     expect(names()).toEqual(expect.arrayContaining(['createPullRequest', 'commentOnIssue']));
   });
 
-  it('comments only on the issue being fixed', async () => {
+  it('comments only on the issue being fixed, signed', async () => {
     await tools().commentOnIssue.execute!({ body: 'hi', issueNumber: 99 } as never, opts);
     expect(github.commentOnIssue).toHaveBeenCalledWith(
-      expect.objectContaining({ issueNumber: 5 }),
+      expect.objectContaining({ issueNumber: 5, body: '**Bug fix agent**\n\nhi' }),
       expect.anything()
     );
   });

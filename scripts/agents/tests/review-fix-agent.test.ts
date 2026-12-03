@@ -113,7 +113,8 @@ describe('Review fix agent tools', () => {
     expect(r.success).toBe(true);
     const args = reply.mock.calls[0][0] as { comment_id: number; pull_number: number; body: string };
     expect(args).toMatchObject({ comment_id: 202, pull_number: 340 });
-    expect(args.body.startsWith(REPLY_MARKER)).toBe(true);
+    // The marker first, so later runs find it; then who is replying.
+    expect(args.body.split('\n').slice(0, 2)).toEqual([REPLY_MARKER, '**Follow-up agent**']);
     expect(args.body).toContain('**Not valid.**');
   });
 
