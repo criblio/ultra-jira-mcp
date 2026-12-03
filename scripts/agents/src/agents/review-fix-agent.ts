@@ -347,13 +347,14 @@ export async function selectFindings(
   isWriter: (login: string) => Promise<boolean>
 ): Promise<Finding[]> {
   const trusted = async (a: Author | null) =>
-    !!a && ((a.__typename === 'Bot' && a.login === 'github-actions') || (a.__typename === 'User' && (await isWriter(a.login))));
+    isReviewBot(a) || (a?.__typename === 'User' && (await isWriter(a.login)));
   const findings: Finding[] = [];
   for (const t of pr.reviewThreads.nodes) {
     if (findings.length >= MAX_FINDINGS) break;
     const [first] = t.comments.nodes;
     if (t.isResolved || t.isOutdated || !first) continue;
-    if (t.comments.nodes.some((c) => c.body.startsWith(REPLY_MARKER))) continue;
+    // Only the bot's own replies count: anyone can paste the marker.
+    if (t.comments.nodes.some((c) => c.body.startsWith(REPLY_MARKER) && isReviewBot(c.author))) continue;
     if (!(await trusted(first.author))) continue;
     // Later comments in the thread are context, from trusted authors only.
     const thread: string[] = [];
@@ -365,6 +366,11 @@ export async function selectFindings(
     findings.push({ commentId: first.databaseId, path: t.path, line: t.line, thread });
   }
   return findings;
+}
+
+/** The PR review agent, and this agent's own replies: github-actions in GraphQL. */
+function isReviewBot(a: Author | null): boolean {
+  return a?.__typename === 'Bot' && a.login === 'github-actions';
 }
 
 function setOutput(name: string, value: string): void {
@@ -413,11 +419,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       throw new Error(`Could not remove "${REVIEW_FIX_LABEL}" from #${prNumber}`);
     }
 
-    const result = await new ReviewFixAgent().execute(
-      { prNumber, headRef: pr.headRefName, findings },
-      { workingDir, repoOwner: owner, repoName: repo }
-    );
-    setOutput('pushed', String(result.data?.pushed ?? false));
+    let result: AgentResult<ReviewFixOutput> | undefined;
+    try {
+      result = await new ReviewFixAgent().execute(
+        { prNumber, headRef: pr.headRefName, findings },
+        { workingDir, repoOwner: owner, repoName: repo }
+      );
+    } finally {
+      // From the remote, not the run's result: a run that fails after
+      // pushing still needs CI on its commit, which main requires.
+      const remote = await git(['ls-remote', 'origin', `refs/heads/${pr.headRefName}`]).catch(() => '');
+      const remoteHead = remote.split(/\s/)[0];
+      setOutput('pushed', String(!!remoteHead && remoteHead !== pr.headRefOid));
+    }
     console.log(JSON.stringify(result, null, 2));
     process.exit(result.success ? 0 : 1);
   })().catch((error) => {

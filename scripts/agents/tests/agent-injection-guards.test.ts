@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { LanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import type { ZodTypeAny } from 'zod';
@@ -68,7 +71,7 @@ const { BugFixAgent, checkLabelApproval, claimIssue, fixBranchName } = await imp
 const { isWritablePath } = await import('../src/tools/scoped-tools.js');
 
 const model = new MockLanguageModelV3() as unknown as LanguageModel;
-const context = { workingDir: '/tmp/repo', repoOwner: 'o', repoName: 'r' };
+const context = { workingDir: mkdtempSync(join(tmpdir(), 'agent-guards-')), repoOwner: 'o', repoName: 'r' };
 
 describe('PR review agent tools', () => {
   beforeEach(() => github.createReview.mockClear());

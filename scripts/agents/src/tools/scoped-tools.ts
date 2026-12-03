@@ -1,5 +1,5 @@
-import { lstat } from 'node:fs/promises';
-import { posix, resolve } from 'node:path';
+import { lstat, realpath } from 'node:fs/promises';
+import { dirname, posix, relative, resolve, sep } from 'node:path';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { createFileTools } from './file-tools.js';
@@ -27,10 +27,28 @@ function outsideWritable(paths: unknown[]): { success: false; error: string } | 
 }
 
 /**
- * writeFile and stageFiles limited to WRITABLE_DIRS. writeFile also refuses
- * to write through a symlink: the toolkit checks only the parent
- * directory's realpath, and a PR branch the agent edits could carry a
- * symlink pointing at the agent's own code or the runner's home.
+ * Where a write to `filePath` really lands, relative to the working
+ * directory: the deepest directory on the way that exists, with its
+ * symlinks resolved, plus the part mkdir will create as plain directories.
+ */
+async function realTarget(workingDir: string, filePath: string): Promise<string> {
+  const root = await realpath(workingDir);
+  let dir = dirname(resolve(workingDir, filePath));
+  const created: string[] = [];
+  for (;;) {
+    const real = await realpath(dir).catch(() => null);
+    if (real) return relative(root, resolve(real, ...created, posix.basename(filePath))).split(sep).join('/');
+    created.unshift(posix.basename(dir));
+    dir = dirname(dir);
+  }
+}
+
+/**
+ * writeFile and stageFiles limited to WRITABLE_DIRS, by where the write
+ * really lands: a PR branch the agent edits could carry symlinks. A
+ * symlinked directory (src/alias -> ../.claude) would otherwise take a
+ * write outside the allowed directories, and a symlinked file would take
+ * it anywhere, since the toolkit checks only the parent directory.
  */
 export function createScopedWriteTools(workingDir: string): Pick<ToolSet, 'writeFile' | 'stageFiles'> {
   const files = createFileTools(workingDir);
@@ -48,6 +66,10 @@ export function createScopedWriteTools(workingDir: string): Pick<ToolSet, 'write
         const existing = await lstat(resolve(workingDir, args.filePath)).catch(() => null);
         if (existing?.isSymbolicLink()) {
           return { success: false, error: `Refusing to write through a symlink: ${args.filePath}` };
+        }
+        const target = await realTarget(workingDir, args.filePath);
+        if (!isWritablePath(target)) {
+          return { success: false, error: `${args.filePath} resolves through a symlink to ${target}, outside ${WRITABLE_DIRS.join(' and ')}` };
         }
         return files.writeFile.execute!(args, options);
       },
