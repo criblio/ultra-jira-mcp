@@ -1,6 +1,6 @@
 # AI providers
 
-The PR review and bug fix agents use two model providers, in this order:
+The PR review, bug fix and review fix agents use two model providers, in this order:
 
 1. **Cribl StreamAI gateway**, when `CRIBL_AI_GATEWAY_URL` and
    `CRIBL_AI_GATEWAY_API_KEY` are both set.

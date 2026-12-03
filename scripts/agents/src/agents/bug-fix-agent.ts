@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { posix } from 'node:path';
 import { promisify } from 'node:util';
 import { ToolSet, tool } from 'ai';
 import { z } from 'zod';
@@ -16,25 +15,12 @@ import {
 import { createFileTools } from '../tools/file-tools.js';
 import { createGitTools } from '../tools/git-tools.js';
 import { createGitHubTools } from '../tools/github-tools.js';
+import { createScopedWriteTools, WRITABLE_DIRS } from '../tools/scoped-tools.js';
 import { getConfig } from '../config.js';
 import { untrustedTag, visibleIssueText, visibleTitle } from '../validation/untrusted-text.js';
 
 /** Branch the agent's PRs target. */
 const BASE_BRANCH = 'main';
-
-/**
- * Where the agent may write and stage. The rest of the repo is read-only to
- * it, past what the toolkit's denylist covers: skills/ and .claude/ are
- * prompts other agents follow (skills/ ships in the npm package), and root
- * files include package.json, whose scripts CI runs.
- */
-export const WRITABLE_DIRS = ['src/', 'tests/'] as const;
-
-export function isWritablePath(p: unknown): boolean {
-  if (typeof p !== 'string' || p.includes('\\') || posix.isAbsolute(p)) return false;
-  const n = posix.normalize(p);
-  return WRITABLE_DIRS.some((dir) => n.startsWith(dir) && n.length > dir.length);
-}
 
 /**
  * The branch the agent commits to, chosen by the harness. The model never
@@ -101,26 +87,13 @@ export class BugFixAgent extends BaseAgent<BugFixAgentInput, BugFixAgentOutput> 
     const files = createFileTools(context.workingDir);
     const git = createGitTools(context.workingDir);
     const github = createGitHubTools(context.repoOwner, context.repoName);
-    const outsideWritable = (paths: unknown[]) => {
-      const bad = paths.filter((p) => !isWritablePath(p));
-      return bad.length
-        ? { success: false, error: `Only files under ${WRITABLE_DIRS.join(' or ')} can be changed: ${bad.join(', ')}` }
-        : null;
-    };
+    const scoped = createScopedWriteTools(context.workingDir);
 
     return {
       readFile: files.readFile,
       listFiles: files.listFiles,
       fileExists: files.fileExists,
-      writeFile: tool({
-        description: `Write a file under ${WRITABLE_DIRS.join(' or ')} (creates parent directories)`,
-        inputSchema: z.object({
-          filePath: z.string().describe('Path relative to the repository root'),
-          content: z.string().describe('Content to write'),
-        }),
-        execute: (args, options) =>
-          outsideWritable([args.filePath]) ?? files.writeFile.execute!(args, options),
-      }),
+      writeFile: scoped.writeFile,
       getCurrentBranch: git.getCurrentBranch,
       getStatus: git.getStatus,
       getDiff: git.getDiff,
@@ -130,14 +103,7 @@ export class BugFixAgent extends BaseAgent<BugFixAgentInput, BugFixAgentOutput> 
         execute: (_args, options) =>
           git.createBranch.execute!({ branchName: branch, baseBranch: BASE_BRANCH }, options),
       }),
-      stageFiles: tool({
-        description: `Stage files for commit, each listed explicitly, all under ${WRITABLE_DIRS.join(' or ')}`,
-        inputSchema: z.object({
-          files: z.array(z.string()).min(1).describe('Explicit list of files to stage'),
-        }),
-        execute: (args, options) =>
-          outsideWritable(args.files) ?? git.stageFiles.execute!(args, options),
-      }),
+      stageFiles: scoped.stageFiles,
       commit: git.commit,
       push: tool({
         description: `Push ${branch} to origin.`,
