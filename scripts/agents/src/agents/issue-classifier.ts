@@ -385,16 +385,21 @@ export async function openedByMaintainer(
 
 /**
  * The comment for an issue a maintainer opened. It isn't classified, and
- * labels apply whatever the mode: no model's answer is involved.
+ * labels apply whatever the mode: no model's answer is involved. `approved`
+ * says whether this run applied the label; it doesn't on a later edit,
+ * which also voids an earlier approval.
  */
-export function renderMaintainerComment(print: string): string {
+export function renderMaintainerComment(print: string, approved: boolean): string {
+  const status = approved
+    ? `it was labelled \`${APPROVAL_LABEL}\`: the bug fix agent works on it in its next run.`
+    : `it was approved for the bug fix agent once already, so \`${APPROVAL_LABEL}\` isn't applied again. An edit after approval voids it: apply the label yourself to approve the current text.`;
   return [
     `${COMMENT_MARKER} fingerprint=${print} -->`,
     '### Auto-fix assessment',
     '',
-    `**Auto-fix candidate: yes.** A maintainer opened this issue, so it wasn't classified, and it was labelled \`${APPROVAL_LABEL}\`: the bug fix agent works on it in its next run.`,
+    `**Auto-fix candidate: yes.** A maintainer opened this issue, so it wasn't classified, and ${status}`,
     '',
-    `The agent removes the label when it starts. To ask for another run, or after editing the issue, apply \`${APPROVAL_LABEL}\` again.`,
+    `The agent removes the label when it starts. To ask for another run, apply \`${APPROVAL_LABEL}\` again.`,
   ].join('\n');
 }
 
@@ -503,7 +508,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         owner,
         repo,
         issueNumber,
-        body: renderMaintainerComment(print),
+        body: renderMaintainerComment(print, applied),
         existingId: existing?.id,
       });
       return;

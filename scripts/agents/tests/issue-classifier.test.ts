@@ -295,11 +295,19 @@ describe('issues opened by a maintainer', () => {
   });
 
   it('comments that the issue was approved without being classified', () => {
-    const body = renderMaintainerComment('abc123');
+    const body = renderMaintainerComment('abc123', true);
     expect(readFingerprint(body)).toBe('abc123');
     expect(body).toContain('**Auto-fix candidate: yes.**');
     expect(body).toContain("A maintainer opened this issue, so it wasn't classified, and it was labelled `auto-fix-approved`");
     expect(body).not.toContain('shadow mode');
+  });
+
+  // After an edit the comment is re-rendered, but the label isn't re-applied
+  // and the edit voided the approval: the comment mustn't promise a run.
+  it("doesn't promise a run when it didn't apply the label", () => {
+    const body = renderMaintainerComment('abc123', false);
+    expect(body).not.toContain('works on it in its next run');
+    expect(body).toContain('apply the label yourself to approve the current text');
   });
 
   it("reclassifies when the author's access changes", () => {

@@ -406,6 +406,8 @@ export async function checkLabelApproval(opts: {
   // The issue classifier applies the label to issues a maintainer opens
   // (approveOnce in issue-classifier.ts). Accept the workflow bot only
   // there: the text it approves was written by someone with write access.
+  // GitHub records the bot, not the workflow, so this trusts any workflow
+  // here that applies the label with GITHUB_TOKEN; only the classifier does.
   if (approval.actor?.__typename === 'Bot' && who === 'github-actions') {
     const author = issue.author;
     const authorPermission = author && author.__typename !== 'Bot' ? await permissionOf(author.login) : 'none';
