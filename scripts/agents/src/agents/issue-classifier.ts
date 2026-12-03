@@ -25,7 +25,7 @@ import { getModelRouter } from '../model-router.js';
 export const COMMENT_MARKER = '<!-- jira-mcp-issue-classifier';
 // Bump when the questions, thresholds or comment change, so every issue is
 // classified again on its next edit instead of keeping the old answer.
-export const CLASSIFIER_VERSION = 1;
+export const CLASSIFIER_VERSION = 2;
 export const CANDIDATE_LABEL = 'auto-fix-candidate';
 const CONSUMER = 'jira-mcp-issue-classifier';
 /** Long bodies are mostly logs and stack traces; the start says what's wrong. */
@@ -307,9 +307,10 @@ export function renderComment(c: Classification, mode: ClassifierMode, print: st
   const verdict = candidate
     ? `**Auto-fix candidate: yes.**${mode === 'active' ? ` Labelled \`${CANDIDATE_LABEL}\`.` : ''}`
     : `**Auto-fix candidate: no**, because ${reasons.join('; ')}.`;
+  // The exact model and version are in the run's log, not the comment.
   const source = calibrated
-    ? `Classified by the decision model ${c.source.model}; answers are probabilities from 0 to 1.`
-    : `Classified by the chat model (${c.source.model}) as yes/no answers; the decision model was unavailable.`;
+    ? 'Classified by the Cribl decision model.'
+    : 'Classified by a chat model, because the Cribl decision model was unavailable.';
   return [
     `${COMMENT_MARKER} fingerprint=${print} -->`,
     `### Auto-fix assessment${mode === 'shadow' ? ' (shadow mode: no labels change)' : ''}`,
@@ -320,7 +321,7 @@ export function renderComment(c: Classification, mode: ClassifierMode, print: st
     '',
     verdict,
     '',
-    `${source} This is a suggestion only: the bug fix agent works on an issue only after someone with write access adds \`auto-fix-approved\`.`,
+    `${source} This is a suggestion only: the bug fix agent works on an issue only after a contributor labels it.`,
   ].join('\n');
 }
 
