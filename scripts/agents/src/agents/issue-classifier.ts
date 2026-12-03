@@ -16,6 +16,11 @@
  * Both models see only the text GitHub shows. Anything hidden in the raw
  * body is named in the comment, and an issue with hidden text is never a
  * candidate: the maintainer should see it before approving.
+ *
+ * An issue opened by a maintainer (write access) isn't sent to the models:
+ * it is approved for the bug fix agent outright, with the label a
+ * maintainer would apply, once. The bug fix agent accepts that label from
+ * this workflow only on an issue a maintainer opened.
  */
 
 import { createHash } from 'node:crypto';
@@ -24,14 +29,17 @@ import { generateText, Output, type LanguageModel } from 'ai';
 import { z } from 'zod';
 import { getConfig } from '../config.js';
 import { getModelRouter } from '../model-router.js';
+import { writerCheck } from '../github/permissions.js';
 import { type HiddenKind, untrustedTag, visibleIssueText, visibleTitle } from '../validation/untrusted-text.js';
 
 /** Opens the comment's first line: `<!-- jira-mcp-issue-classifier fingerprint=… -->`. */
 export const COMMENT_MARKER = '<!-- jira-mcp-issue-classifier';
 // Bump when the questions, thresholds or comment change, so every issue is
 // classified again on its next edit instead of keeping the old answer.
-export const CLASSIFIER_VERSION = 3;
+export const CLASSIFIER_VERSION = 4;
 export const CANDIDATE_LABEL = 'auto-fix-candidate';
+/** The bug fix agent's trigger, applied to issues a maintainer opens. */
+export const APPROVAL_LABEL = 'auto-fix-approved';
 const CONSUMER = 'jira-mcp-issue-classifier';
 /** Long bodies are mostly logs and stack traces; the start says what's wrong. */
 export const MAX_BODY_CHARS = 4000;
@@ -109,12 +117,12 @@ export function buildState(issue: IssueInput): string {
 /**
  * Identifies what a classification was based on: the text the models see
  * (so an edit past the truncation point doesn't count), what was hidden
- * from them, the mode (so switching to active applies labels), and the
- * classifier version.
+ * from them, whether a maintainer opened the issue, the mode (so switching
+ * to active applies labels), and the classifier version.
  */
-export function fingerprint(issue: IssueInput, mode: ClassifierMode): string {
+export function fingerprint(issue: IssueInput, mode: ClassifierMode, byMaintainer = false): string {
   return createHash('sha256')
-    .update(JSON.stringify([CLASSIFIER_VERSION, mode, buildState(issue), hiddenContent(issue)]))
+    .update(JSON.stringify([CLASSIFIER_VERSION, mode, buildState(issue), hiddenContent(issue), byMaintainer]))
     .digest('hex')
     .slice(0, 16);
 }
@@ -363,6 +371,54 @@ export function renderComment(
   ].join('\n');
 }
 
+/**
+ * Whether the issue's author has write access. A bot (this workflow's own
+ * token, Dependabot) is never a maintainer here.
+ */
+export async function openedByMaintainer(
+  author: { login: string; type?: string } | null | undefined,
+  isWriter: (login: string) => Promise<boolean>
+): Promise<boolean> {
+  if (!author || author.type === 'Bot') return false;
+  return isWriter(author.login);
+}
+
+/**
+ * The comment for an issue a maintainer opened. It isn't classified, and
+ * labels apply whatever the mode: no model's answer is involved.
+ */
+export function renderMaintainerComment(print: string): string {
+  return [
+    `${COMMENT_MARKER} fingerprint=${print} -->`,
+    '### Auto-fix assessment',
+    '',
+    `**Auto-fix candidate: yes.** A maintainer opened this issue, so it wasn't classified, and it was labelled \`${APPROVAL_LABEL}\`: the bug fix agent works on it in its next run.`,
+    '',
+    `The agent removes the label when it starts. To ask for another run, or after editing the issue, apply \`${APPROVAL_LABEL}\` again.`,
+  ].join('\n');
+}
+
+/**
+ * Applies APPROVAL_LABEL unless it was ever applied before. The bug fix
+ * agent removes the label when it starts, so re-applying it on a later
+ * edit or reopen would queue a second fix and a duplicate PR.
+ */
+export async function approveOnce(
+  octokit: Octokit,
+  params: { owner: string; repo: string; issueNumber: number }
+): Promise<boolean> {
+  const { owner, repo, issueNumber } = params;
+  const events = await octokit.paginate(octokit.issues.listEvents, {
+    owner,
+    repo,
+    issue_number: issueNumber,
+    per_page: 100,
+  });
+  if (events.some((e) => e.event === 'labeled' && 'label' in e && e.label?.name === APPROVAL_LABEL)) return false;
+  await octokit.issues.addLabels({ owner, repo, issue_number: issueNumber, labels: [APPROVAL_LABEL] });
+  return true;
+}
+
 /** The classifier's own earlier comment. Only the bot's: anyone can paste the marker. */
 export async function findClassifierComment(
   octokit: Octokit,
@@ -432,10 +488,24 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
 
     const input = { number: issueNumber, title: issue.title, body: issue.body ?? '' };
-    const print = fingerprint(input, mode);
+    const byMaintainer = await openedByMaintainer(issue.user, writerCheck(octokit, owner, repo));
+    const print = fingerprint(input, mode, byMaintainer);
     const existing = await findClassifierComment(octokit, { owner, repo, issueNumber });
     if (existing && readFingerprint(existing.body) === print) {
       console.log(`#${issueNumber} is unchanged since it was classified (fingerprint ${print}); skipping.`);
+      return;
+    }
+
+    if (byMaintainer) {
+      const applied = await approveOnce(octokit, { owner, repo, issueNumber });
+      console.log(JSON.stringify({ issue: issueNumber, byMaintainer, approved: applied ? 'now' : 'before' }));
+      await upsertComment(octokit, {
+        owner,
+        repo,
+        issueNumber,
+        body: renderMaintainerComment(print),
+        existingId: existing?.id,
+      });
       return;
     }
 

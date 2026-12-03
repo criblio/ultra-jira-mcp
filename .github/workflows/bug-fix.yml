@@ -11,6 +11,8 @@ name: Bug Fix Agent
 #   1. ONLY issues bearing the `auto-fix-approved` label are processed, and
 #      only if someone with write access applied it and neither the body nor
 #      the title changed afterwards (selectIssues in bug-fix-agent.ts). The
+#      issue classifier applies it to issues a maintainer opens; the label
+#      counts from that workflow's bot only on those. The
 #      label approves the text it was applied to, so a reporter can't wait
 #      for it and then edit in an injection. It also approves one run: the
 #      agent removes it before working on the issue, so the schedule doesn't

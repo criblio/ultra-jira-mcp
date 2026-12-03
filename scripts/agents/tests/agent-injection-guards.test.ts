@@ -220,22 +220,27 @@ describe('fixBranchName', () => {
 
 describe('checkLabelApproval', () => {
   const LABEL = 'auto-fix-approved';
-  const labeled = (createdAt: string, login = 'maintainer') => ({
+  const labeled = (createdAt: string, login = 'maintainer', type = 'User') => ({
     __typename: 'LabeledEvent' as const,
     createdAt,
     label: { name: LABEL },
-    actor: { login },
+    actor: { login, __typename: type },
   });
 
   function octokit(opts: {
     nodes: unknown[];
     lastEditedAt?: string | null;
     permissions?: Record<string, string>;
+    author?: { login: string; __typename: string } | null;
   }) {
     return {
       graphql: vi.fn(async () => ({
         repository: {
-          issue: { lastEditedAt: opts.lastEditedAt ?? null, timelineItems: { nodes: opts.nodes } },
+          issue: {
+            lastEditedAt: opts.lastEditedAt ?? null,
+            author: opts.author ?? { login: 'reporter', __typename: 'User' },
+            timelineItems: { nodes: opts.nodes },
+          },
         },
       })),
       repos: {
@@ -288,6 +293,40 @@ describe('checkLabelApproval', () => {
       permissions: { triager: 'triage' },
     });
     expect(await check(o)).toMatch(/triager.*"triage"/);
+  });
+
+  // The issue classifier applies the label to issues a maintainer opens.
+  it('accepts the workflow bot as labeller on an issue a maintainer opened', async () => {
+    const o = octokit({
+      nodes: [labeled('2026-12-01T00:00:00Z', 'github-actions', 'Bot')],
+      author: { login: 'maintainer', __typename: 'User' },
+    });
+    expect(await check(o)).toBeNull();
+  });
+
+  it("refuses the workflow bot's label on anyone else's issue", async () => {
+    const o = octokit({
+      nodes: [labeled('2026-12-01T00:00:00Z', 'github-actions', 'Bot')],
+      author: { login: 'reporter', __typename: 'User' },
+    });
+    expect(await check(o)).toMatch(/workflow bot.*"read" access/);
+  });
+
+  it("refuses the workflow bot's label on a bot's issue", async () => {
+    const o = octokit({
+      nodes: [labeled('2026-12-01T00:00:00Z', 'github-actions', 'Bot')],
+      author: { login: 'dependabot', __typename: 'Bot' },
+    });
+    expect(await check(o)).toMatch(/workflow bot.*"none" access/);
+  });
+
+  it("still refuses the bot's approval once a maintainer's issue is edited", async () => {
+    const o = octokit({
+      nodes: [labeled('2026-12-01T00:00:00Z', 'github-actions', 'Bot')],
+      author: { login: 'maintainer', __typename: 'User' },
+      lastEditedAt: '2026-12-01T00:05:00Z',
+    });
+    expect(await check(o)).toMatch(/body was edited/);
   });
 
   it('fails when there is no label event', async () => {

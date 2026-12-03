@@ -16,6 +16,7 @@ import { createGitTools } from '../tools/git-tools.js';
 import { createGitHubTools } from '../tools/github-tools.js';
 import { createScopedReadTools, createScopedWriteTools, WRITABLE_DIRS } from '../tools/scoped-tools.js';
 import { getConfig } from '../config.js';
+import { WRITE_PERMISSIONS } from '../github/permissions.js';
 import { untrustedTag, visibleIssueText, visibleTitle } from '../validation/untrusted-text.js';
 
 /** Branch the agent's PRs target. */
@@ -326,15 +327,20 @@ function truncate(s: string, max: number): string {
   return s.slice(0, max) + `\n... [truncated; original length ${s.length}]`;
 }
 
-const WRITE_PERMISSIONS = new Set(['admin', 'maintain', 'write']);
 
 interface LabelTimeline {
   repository: {
     issue: {
       lastEditedAt: string | null;
+      author: { login: string; __typename: string } | null;
       timelineItems: {
         nodes: Array<
-          | { __typename: 'LabeledEvent'; createdAt: string; label: { name: string }; actor: { login: string } | null }
+          | {
+              __typename: 'LabeledEvent';
+              createdAt: string;
+              label: { name: string };
+              actor: { login: string; __typename: string } | null;
+            }
           | { __typename: 'RenamedTitleEvent'; createdAt: string }
         >;
       };
@@ -363,10 +369,11 @@ export async function checkLabelApproval(opts: {
       repository(owner: $owner, name: $repo) {
         issue(number: $number) {
           lastEditedAt
+          author { login __typename }
           timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
             nodes {
               __typename
-              ... on LabeledEvent { createdAt label { name } actor { login } }
+              ... on LabeledEvent { createdAt label { name } actor { login __typename } }
               ... on RenamedTitleEvent { createdAt }
             }
           }
@@ -388,19 +395,28 @@ export async function checkLabelApproval(opts: {
 
   const who = approval.actor?.login;
   if (!who) return 'label was applied by an unknown actor';
-  let permission: string;
-  try {
-    const { data: perm } = await octokit.repos.getCollaboratorPermissionLevel({
-      owner,
-      repo,
-      username: who,
-    });
-    permission = perm.permission;
-  } catch {
-    permission = 'none';
-  }
-  if (!WRITE_PERMISSIONS.has(permission)) {
-    return `label was applied by ${who}, who has "${permission}" access, not write`;
+  const permissionOf = async (login: string) => {
+    try {
+      const { data: perm } = await octokit.repos.getCollaboratorPermissionLevel({ owner, repo, username: login });
+      return perm.permission;
+    } catch {
+      return 'none';
+    }
+  };
+  // The issue classifier applies the label to issues a maintainer opens
+  // (approveOnce in issue-classifier.ts). Accept the workflow bot only
+  // there: the text it approves was written by someone with write access.
+  if (approval.actor?.__typename === 'Bot' && who === 'github-actions') {
+    const author = issue.author;
+    const authorPermission = author && author.__typename !== 'Bot' ? await permissionOf(author.login) : 'none';
+    if (!WRITE_PERMISSIONS.has(authorPermission)) {
+      return `label was applied by the workflow bot, but the issue's author has "${authorPermission}" access, not write`;
+    }
+  } else {
+    const permission = await permissionOf(who);
+    if (!WRITE_PERMISSIONS.has(permission)) {
+      return `label was applied by ${who}, who has "${permission}" access, not write`;
+    }
   }
 
   // GitHub timestamps have one-second resolution, so a change in the same

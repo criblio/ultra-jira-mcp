@@ -15,6 +15,10 @@ import {
   fingerprint,
   hiddenContent,
   MAX_BODY_CHARS,
+  APPROVAL_LABEL,
+  approveOnce,
+  openedByMaintainer,
+  renderMaintainerComment,
   parseDecision,
   readFingerprint,
   renderComment,
@@ -274,6 +278,58 @@ describe('renderComment', () => {
     expect(body).toContain('**Auto-fix candidate: no**, because it contains text GitHub does not show');
     expect(body).toContain('check the source (Edit) before approving');
     expect(renderComment(bugClassification, 'shadow', 'abc123')).toContain('| Text GitHub does not show | no |');
+  });
+});
+
+describe('issues opened by a maintainer', () => {
+  const isWriter = async (login: string) => login === 'maintainer';
+
+  it('counts an author with write access', async () => {
+    expect(await openedByMaintainer({ login: 'maintainer', type: 'User' }, isWriter)).toBe(true);
+  });
+
+  it("doesn't count anyone else, or a bot", async () => {
+    expect(await openedByMaintainer({ login: 'reporter', type: 'User' }, isWriter)).toBe(false);
+    expect(await openedByMaintainer({ login: 'maintainer', type: 'Bot' }, isWriter)).toBe(false);
+    expect(await openedByMaintainer(null, isWriter)).toBe(false);
+  });
+
+  it('comments that the issue was approved without being classified', () => {
+    const body = renderMaintainerComment('abc123');
+    expect(readFingerprint(body)).toBe('abc123');
+    expect(body).toContain('**Auto-fix candidate: yes.**');
+    expect(body).toContain("A maintainer opened this issue, so it wasn't classified, and it was labelled `auto-fix-approved`");
+    expect(body).not.toContain('shadow mode');
+  });
+
+  it("reclassifies when the author's access changes", () => {
+    expect(fingerprint(issue, 'shadow', true)).not.toBe(fingerprint(issue, 'shadow', false));
+  });
+
+  function events(list: Array<{ event: string; label?: { name: string } }>) {
+    const addLabels = vi.fn(async () => ({}));
+    const octokit = {
+      paginate: vi.fn(async () => list),
+      issues: { listEvents: vi.fn(), addLabels },
+    } as unknown as Octokit;
+    return { octokit, addLabels };
+  }
+
+  it('applies the approval label the first time', async () => {
+    const { octokit, addLabels } = events([{ event: 'labeled', label: { name: 'bug' } }]);
+    expect(await approveOnce(octokit, { owner: 'o', repo: 'r', issueNumber: 7 })).toBe(true);
+    expect(addLabels).toHaveBeenCalledWith({ owner: 'o', repo: 'r', issue_number: 7, labels: [APPROVAL_LABEL] });
+  });
+
+  // The bug fix agent removes the label when it starts; adding it back on
+  // the next edit would queue a second fix and a duplicate PR.
+  it('never applies it again, even after the agent removed it', async () => {
+    const { octokit, addLabels } = events([
+      { event: 'labeled', label: { name: APPROVAL_LABEL } },
+      { event: 'unlabeled', label: { name: APPROVAL_LABEL } },
+    ]);
+    expect(await approveOnce(octokit, { owner: 'o', repo: 'r', issueNumber: 7 })).toBe(false);
+    expect(addLabels).not.toHaveBeenCalled();
   });
 });
 
