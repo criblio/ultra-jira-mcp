@@ -28,7 +28,7 @@ vi.mock('../src/tools/github-tools.js', () => {
 });
 
 const { PRReviewAgent } = await import('../src/agents/pr-review-agent.js');
-const { BugFixAgent, checkLabelApproval } = await import('../src/agents/bug-fix-agent.js');
+const { BugFixAgent, checkLabelApproval, claimIssue } = await import('../src/agents/bug-fix-agent.js');
 
 const model = new MockLanguageModelV3() as unknown as LanguageModel;
 const context = { workingDir: '/tmp/repo', repoOwner: 'o', repoName: 'r' };
@@ -174,5 +174,26 @@ describe('checkLabelApproval', () => {
 
   it('fails when there is no label event', async () => {
     expect(await check(octokit({ nodes: [] }))).toMatch(/no "auto-fix-approved" label event/);
+  });
+});
+
+describe('claimIssue', () => {
+  const args = { owner: 'o', repo: 'r', issueNumber: 3, requiredLabel: 'auto-fix-approved' };
+
+  it('removes the approval label so the next scheduled run does not redo the issue', async () => {
+    const removeLabel = vi.fn(async () => ({}));
+    const ok = await claimIssue({ ...args, octokit: { issues: { removeLabel } } as never });
+
+    expect(ok).toBe(true);
+    expect(removeLabel).toHaveBeenCalledWith({
+      owner: 'o', repo: 'r', issue_number: 3, name: 'auto-fix-approved',
+    });
+  });
+
+  it('reports failure when the label cannot be removed, so the issue is skipped', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const removeLabel = vi.fn(async () => { throw new Error('403'); });
+
+    expect(await claimIssue({ ...args, octokit: { issues: { removeLabel } } as never })).toBe(false);
   });
 });

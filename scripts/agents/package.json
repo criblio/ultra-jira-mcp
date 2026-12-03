@@ -10,7 +10,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "bug-fix": "tsx src/agents/bug-fix-agent.ts",
-    "pr-review": "tsx src/agents/pr-review-agent.ts"
+    "pr-review": "tsx src/agents/pr-review-agent.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.tests.json"
   },
   "dependencies": {
     "ai": "^6.0.317",

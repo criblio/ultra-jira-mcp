@@ -8,11 +8,8 @@ export default defineConfig({
     testTimeout: 60000, // 60s for live API calls
     hookTimeout: 60000,
     pool: 'forks',
-    poolOptions: {
-      forks: {
-        singleFork: true, // Avoid rate limiting with sequential execution
-      },
-    },
+    // One file at a time, so live tests don't hit provider rate limits.
+    fileParallelism: false,
     setupFiles: ['./tests/helpers/test-setup.ts'],
   },
 });
