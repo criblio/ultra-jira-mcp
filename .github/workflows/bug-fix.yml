@@ -12,7 +12,10 @@ name: Bug Fix Agent
 #      only if someone with write access applied it and neither the body nor
 #      the title changed afterwards (selectIssues in bug-fix-agent.ts). The
 #      label approves the text it was applied to, so a reporter can't wait
-#      for it and then edit in an injection.
+#      for it and then edit in an injection. It also approves one run: the
+#      agent removes it before working on the issue, so the schedule doesn't
+#      redo the issue (and open a duplicate PR) every day. Re-apply it to ask
+#      for another run.
 #   2. The agent never runs on a `push` event (removed). It runs on a daily
 #      cron and on manual `workflow_dispatch`.
 #   3. `workflow_dispatch` checks the invoking actor's repo permission level

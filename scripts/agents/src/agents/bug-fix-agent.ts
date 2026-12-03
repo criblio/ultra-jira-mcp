@@ -339,6 +339,35 @@ export async function checkLabelApproval(opts: {
 }
 
 /**
+ * The label approves one run, so take it off before the agent works on the
+ * issue, whatever the outcome. Otherwise every scheduled run fixes the same
+ * issue again until its PR merges, opening a duplicate PR and comment each
+ * time. A maintainer re-applies the label to ask for another run. Returns
+ * false if the label couldn't be removed; the caller then skips the issue
+ * rather than risk repeat runs.
+ */
+export async function claimIssue(opts: {
+  octokit: Octokit;
+  owner: string;
+  repo: string;
+  issueNumber: number;
+  requiredLabel: string;
+}): Promise<boolean> {
+  const { octokit, owner, repo, issueNumber, requiredLabel } = opts;
+  try {
+    await octokit.issues.removeLabel({ owner, repo, issue_number: issueNumber, name: requiredLabel });
+    return true;
+  } catch (err) {
+    console.error(JSON.stringify({
+      level: 'error',
+      message: `Could not remove "${requiredLabel}" from issue #${issueNumber}; skipping it`,
+      error: err instanceof Error ? err.message : String(err),
+    }));
+    return false;
+  }
+}
+
+/**
  * Resolve the list of issues to process. Filters strictly by the required
  * label before passing anything to the LLM — this is the trust gate that
  * keeps drive-by reporters from triggering an agent run.
@@ -450,6 +479,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     let allSucceeded = true;
     const results: unknown[] = [];
     for (const issue of issues) {
+      const claimed = await claimIssue({
+        octokit,
+        owner: config.repoOwner,
+        repo: config.repoName,
+        issueNumber: issue.number,
+        requiredLabel,
+      });
+      if (!claimed) {
+        allSucceeded = false;
+        continue;
+      }
       const input: BugFixAgentInput = {
         issueNumber: issue.number,
         issueTitle: issue.title,
