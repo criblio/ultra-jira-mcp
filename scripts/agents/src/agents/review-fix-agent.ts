@@ -8,6 +8,7 @@ import { BaseAgent } from './base-agent.js';
 import { claimIssue } from './bug-fix-agent.js';
 import type { AgentContext, AgentResult } from './types.js';
 import { getConfig } from '../config.js';
+import { writerCheck } from '../github/permissions.js';
 import { createGitTools } from '../tools/git-tools.js';
 import { createScopedReadTools, createScopedWriteTools, WRITABLE_DIRS } from '../tools/scoped-tools.js';
 import { untrustedTag, visibleIssueText } from '../validation/untrusted-text.js';
@@ -322,25 +323,6 @@ export function ineligibility(pr: PullRequestState): string | null {
   if (pr.author?.login === 'dependabot') return 'the PR is a Dependabot PR';
   if (pr.headRefName === 'main') return 'the PR branch is main';
   return null;
-}
-
-const WRITE_PERMISSIONS = new Set(['admin', 'maintain', 'write']);
-
-/** Whether `login` has write access, cached for one run. */
-export function writerCheck(octokit: Octokit, owner: string, repo: string): (login: string) => Promise<boolean> {
-  const cache = new Map<string, Promise<boolean>>();
-  return (login) => {
-    if (!cache.has(login)) {
-      cache.set(
-        login,
-        octokit.repos
-          .getCollaboratorPermissionLevel({ owner, repo, username: login })
-          .then(({ data }) => WRITE_PERMISSIONS.has(data.permission))
-          .catch(() => false)
-      );
-    }
-    return cache.get(login)!;
-  };
 }
 
 /** Why the label doesn't authorize a run, or null if it does. */

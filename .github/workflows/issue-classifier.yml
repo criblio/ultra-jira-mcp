@@ -5,6 +5,10 @@ name: Issue Classifier
 # suggests. The bug fix agent still runs only on an issue that someone with
 # write access labels auto-fix-approved.
 #
+# An issue a maintainer (write access) opens isn't classified: it gets the
+# auto-fix-approved label once, in any mode, and a comment saying so. The
+# bug fix agent accepts that label from this workflow only on such issues.
+#
 # SECURITY MODEL
 # --------------
 # Anyone can open an issue, so this job reads untrusted text while holding
