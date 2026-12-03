@@ -8,6 +8,7 @@ import {
   buildState,
   classifyIssue,
   classifyWithChatModel,
+  classifyWithChatProviders,
   classifyWithDecisionModel,
   COMMENT_MARKER,
   MAX_BODY_CHARS,
@@ -133,6 +134,29 @@ describe('classifyWithChatModel', () => {
       securitySensitive: 0,
       source: { via: 'chat-model', model: 'cribl-streamai' },
     });
+  });
+});
+
+describe('classifyWithChatProviders', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('tries each provider once, then throws', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failing = new MockLanguageModelV3({
+      doGenerate: async () => {
+        throw new Error('provider down');
+      },
+    }) as unknown as LanguageModel;
+    // Wraps around like the real router, so only the attempt count stops it.
+    const router = {
+      getModel: vi.fn(() => failing),
+      getProviderCount: () => 2,
+      getCurrentProviderName: () => 'p',
+      switchToNextProvider: vi.fn(() => failing),
+    };
+
+    await expect(classifyWithChatProviders(issue, router)).rejects.toThrow('provider down');
+    expect(router.switchToNextProvider).toHaveBeenCalledTimes(1);
   });
 });
 

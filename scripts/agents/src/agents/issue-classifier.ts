@@ -215,15 +215,27 @@ export async function classifyWithChatModel(
   };
 }
 
-/** The chat path, through the providers in order (StreamAI, then Gemini). */
-async function classifyWithChatProviders(issue: IssueInput): Promise<Classification> {
-  const router = getModelRouter();
+type ChatRouter = Pick<
+  ReturnType<typeof getModelRouter>,
+  'getModel' | 'getProviderCount' | 'getCurrentProviderName' | 'switchToNextProvider'
+>;
+
+/**
+ * The chat path, through the providers in order (StreamAI, then Gemini).
+ * One attempt per provider: the router wraps around, so the count is what
+ * stops it.
+ */
+export async function classifyWithChatProviders(
+  issue: IssueInput,
+  router: ChatRouter = getModelRouter()
+): Promise<Classification> {
   let model = router.getModel();
-  for (;;) {
+  const attempts = router.getProviderCount();
+  for (let attempt = 1; ; attempt++) {
     try {
       return await classifyWithChatModel(issue, model, router.getCurrentProviderName());
     } catch (error) {
-      if (!router.hasMoreProviders()) throw error;
+      if (attempt >= attempts) throw error;
       console.warn(`[issue-classifier] ${router.getCurrentProviderName()} failed: ${errorMessage(error)}`);
       model = router.switchToNextProvider();
     }
