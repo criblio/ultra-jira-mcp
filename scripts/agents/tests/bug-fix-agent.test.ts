@@ -98,6 +98,40 @@ describe('BugFixAgent', () => {
     });
   });
 
+  describe('Result', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    function runWith(toolCalls: { name: string; args: unknown; result: unknown }[]) {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(agent as unknown as { runAgentLoop: () => unknown }, 'runAgentLoop').mockResolvedValue({
+        text: '',
+        proposedChanges: [],
+        toolCalls,
+      });
+      return agent.execute({ issueNumber: 304 }, context);
+    }
+
+    it('should report a pushed branch with no PR as failed, not skipped', async () => {
+      const result = await runWith([{ name: 'push', args: {}, result: { success: true, branch: 'fix/304' } }]);
+      expect(result.data?.issuesProcessed).toEqual([
+        { issueNumber: 304, status: 'failed', reason: 'Pushed a branch but opened no PR' },
+      ]);
+    });
+
+    it('should report a run that never pushed as skipped', async () => {
+      const result = await runWith([{ name: 'commentOnIssue', args: {}, result: { success: true } }]);
+      expect(result.data?.issuesProcessed[0].status).toBe('skipped');
+    });
+
+    it('should report a run that opened a PR as fixed', async () => {
+      const result = await runWith([
+        { name: 'push', args: {}, result: { success: true } },
+        { name: 'createPullRequest', args: {}, result: { success: true, prNumber: 9, url: 'u', title: 't' } },
+      ]);
+      expect(result.data?.issuesProcessed[0]).toMatchObject({ status: 'fixed', prNumber: 9 });
+    });
+  });
+
   describe('User Prompt Generation', () => {
     it('should name the issue and fence its text as untrusted', () => {
       const userPrompt = agent.getUserPrompt(
