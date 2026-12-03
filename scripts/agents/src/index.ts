@@ -25,4 +25,4 @@ export * from './tools/index.js';
 
 // Validation
 export { SafetyChecker } from './validation/safety-checker.js';
-export { ChangeValidator } from './validation/change-validator.js';
+export { visibleIssueText, visibleTitle, untrustedTag } from './validation/untrusted-text.js';

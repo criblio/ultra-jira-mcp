@@ -30,8 +30,6 @@ export interface AgentResult<T = unknown> {
   warnings?: string[];
   /** Changes proposed by the agent */
   proposedChanges?: ProposedChange[];
-  /** Whether changes were validated */
-  validated: boolean;
   /** Test results if tests were run */
   testResults?: TestResult[];
 }

@@ -1,0 +1,23 @@
+# Paths where a change can steer an agent, reach the agents' keys or token,
+# or change what ships to npm. A PR touching them asks for these owners'
+# review. To make that review required, turn on "Require review from Code
+# Owners" in main's branch protection.
+
+# Workflows, Dependabot, and this file
+/.github/                @scottlepp
+
+# The repository's agents and their safety layer
+/scripts/agents/         @scottlepp
+
+# Prompts other agents follow: the skill ships in the npm package
+/skills/                 @scottlepp
+/.claude/                @scottlepp
+/CLAUDE.md               @scottlepp
+/AGENTS.md               @scottlepp
+
+# Jira credentials and HTTP
+/src/auth/               @scottlepp
+
+# Scripts CI runs, the published file list and the version
+/package.json            @scottlepp
+/package-lock.json       @scottlepp

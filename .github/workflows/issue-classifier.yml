@@ -12,7 +12,8 @@ name: Issue Classifier
 # the default branch), runs no tools but the classifier, and its token can
 # only write issues. Both models' answers are reduced to enums and numbers
 # before they reach the comment, so issue text can't make the bot post
-# arbitrary content.
+# arbitrary content. The models see only the text GitHub shows; text hidden
+# in the source is named in the comment and rules the issue out.
 #
 # CLASSIFIER_MODE: `shadow` only comments. `active` also adds or removes the
 # auto-fix-candidate label. Stay in shadow until the answers have been
@@ -60,9 +61,11 @@ jobs:
           cache: 'npm'
           cache-dependency-path: scripts/agents/package-lock.json
 
+      # Without install scripts: a compromised dependency release would
+      # otherwise run next to the keys. tsx works without them.
       - name: Install agent dependencies
         working-directory: scripts/agents
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Classify the issue
         working-directory: scripts/agents

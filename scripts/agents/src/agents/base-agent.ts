@@ -1,7 +1,6 @@
 import { generateText, LanguageModel, Tool, ToolSet, stepCountIs } from 'ai';
 import { getModel, getModelRouter } from '../model.js';
 import { SafetyChecker } from '../validation/safety-checker.js';
-import { ChangeValidator } from '../validation/change-validator.js';
 import {
   AgentContext,
   AgentResult,
@@ -10,8 +9,8 @@ import {
 } from './types.js';
 
 /**
- * Abstract base class for all agents
- * Provides common functionality for tool execution, safety checks, and validation
+ * Abstract base class for all agents: runs the model with the agent's tools,
+ * checks each tool call's paths, and falls back across providers.
  */
 export abstract class BaseAgent<TInput, TOutput> {
   abstract readonly name: string;
@@ -19,7 +18,6 @@ export abstract class BaseAgent<TInput, TOutput> {
 
   protected model: LanguageModel;
   protected safetyChecker: SafetyChecker;
-  protected changeValidator: ChangeValidator;
 
   /** Maximum number of tool execution steps */
   protected maxSteps = 15;
@@ -35,7 +33,6 @@ export abstract class BaseAgent<TInput, TOutput> {
   constructor(model?: LanguageModel) {
     this.model = model || getModel();
     this.safetyChecker = new SafetyChecker();
-    this.changeValidator = new ChangeValidator();
   }
 
   /**
@@ -229,38 +226,6 @@ export abstract class BaseAgent<TInput, TOutput> {
   }
 
   /**
-   * Validate proposed changes before applying
-   */
-  protected async validateChanges(
-    changes: ProposedChange[],
-    context: AgentContext
-  ): Promise<{ valid: boolean; errors: string[] }> {
-    const errors: string[] = [];
-
-    for (const change of changes) {
-      // Check for harmful patterns
-      const safetyResult = await this.safetyChecker.checkChange(change);
-      if (!safetyResult.safe) {
-        errors.push(`${change.filePath}: ${safetyResult.reason}`);
-        continue;
-      }
-
-      // Validate the change
-      const validationResult = await this.changeValidator.validate(
-        change,
-        context
-      );
-      if (!validationResult.valid) {
-        errors.push(
-          ...validationResult.errors.map((e) => `${change.filePath}: ${e}`)
-        );
-      }
-    }
-
-    return { valid: errors.length === 0, errors };
-  }
-
-  /**
    * Create an error result
    */
   protected errorResult(
@@ -271,7 +236,6 @@ export abstract class BaseAgent<TInput, TOutput> {
     return {
       success: false,
       errors: [{ code, message, recoverable }],
-      validated: false,
     };
   }
 

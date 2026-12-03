@@ -13,6 +13,40 @@ const github = vi.hoisted(() => ({
   commentOnIssue: vi.fn(async (_args: unknown) => ({ success: true })),
 }));
 
+const local = vi.hoisted(() => ({
+  writeFile: vi.fn(async (_args: unknown) => ({ success: true })),
+  createBranch: vi.fn(async (_args: unknown) => ({ success: true })),
+  stageFiles: vi.fn(async (_args: unknown) => ({ success: true })),
+  push: vi.fn(async (_args: unknown) => ({ success: true })),
+}));
+
+vi.mock('../src/tools/file-tools.js', () => {
+  const stub = (name: string) => ({ description: name, inputSchema: {}, execute: vi.fn() });
+  return {
+    createFileTools: () => ({
+      readFile: stub('readFile'),
+      listFiles: stub('listFiles'),
+      fileExists: stub('fileExists'),
+      writeFile: { description: 'writeFile', inputSchema: {}, execute: local.writeFile },
+    }),
+  };
+});
+
+vi.mock('../src/tools/git-tools.js', () => {
+  const stub = (name: string) => ({ description: name, inputSchema: {}, execute: vi.fn() });
+  return {
+    createGitTools: () => ({
+      getCurrentBranch: stub('getCurrentBranch'),
+      getStatus: stub('getStatus'),
+      getDiff: stub('getDiff'),
+      commit: stub('commit'),
+      createBranch: { description: 'createBranch', inputSchema: {}, execute: local.createBranch },
+      stageFiles: { description: 'stageFiles', inputSchema: {}, execute: local.stageFiles },
+      push: { description: 'push', inputSchema: {}, execute: local.push },
+    }),
+  };
+});
+
 vi.mock('../src/tools/github-tools.js', () => {
   const stub = (name: string) => ({ description: name, inputSchema: {}, execute: vi.fn() });
   return {
@@ -28,7 +62,9 @@ vi.mock('../src/tools/github-tools.js', () => {
 });
 
 const { PRReviewAgent } = await import('../src/agents/pr-review-agent.js');
-const { BugFixAgent, checkLabelApproval, claimIssue } = await import('../src/agents/bug-fix-agent.js');
+const { BugFixAgent, checkLabelApproval, claimIssue, isWritablePath, fixBranchName } = await import(
+  '../src/agents/bug-fix-agent.js'
+);
 
 const model = new MockLanguageModelV3() as unknown as LanguageModel;
 const context = { workingDir: '/tmp/repo', repoOwner: 'o', repoName: 'r' };
@@ -63,9 +99,13 @@ describe('PR review agent tools', () => {
 });
 
 describe('Bug fix agent tools', () => {
-  const tools = () => new BugFixAgent(model).getTools({ ...context, issueNumber: 5 });
+  const branch = 'auto-fix/issue-5-run1';
+  const tools = () => new BugFixAgent(model).getTools({ ...context, issueNumber: 5, branch });
   const names = () => Object.keys(tools());
   const opts = { toolCallId: 't', messages: [] };
+  beforeEach(() => {
+    for (const fn of [...Object.values(local), ...Object.values(github)]) fn.mockClear();
+  });
 
   it('cannot run repo code', () => {
     for (const t of ['runTests', 'runTypeCheck', 'runLint', 'installDependencies']) {
@@ -88,15 +128,74 @@ describe('Bug fix agent tools', () => {
     );
   });
 
-  it('opens PRs only into main', async () => {
+  it('opens PRs only from its own branch into main', async () => {
     await tools().createPullRequest.execute!(
-      { title: 't', body: 'b', head: 'fix/x', base: 'v2' } as never,
+      { title: 't', body: 'b', head: 'someones-feature', base: 'v2' } as never,
       opts
     );
     expect(github.createPullRequest).toHaveBeenCalledWith(
-      expect.objectContaining({ base: 'main', head: 'fix/x' }),
+      expect.objectContaining({ base: 'main', head: branch }),
       expect.anything()
     );
+  });
+
+  // Given a branch name, the model could check out a colleague's branch
+  // (createBranch fails after its checkout) and push commits onto it.
+  it('creates its own branch from main, whatever branch the model names', async () => {
+    await tools().createBranch.execute!({ branchName: 'main', baseBranch: 'someones-feature' } as never, opts);
+    expect(local.createBranch).toHaveBeenCalledWith(
+      { branchName: branch, baseBranch: 'main' },
+      expect.anything()
+    );
+  });
+
+  it('pushes only its own branch', async () => {
+    await tools().push.execute!({ branch: 'someones-feature' } as never, opts);
+    expect(local.push).toHaveBeenCalledWith({ branch, setUpstream: true }, expect.anything());
+  });
+
+  it('writes only under src/ and tests/', async () => {
+    for (const filePath of ['.claude/settings.json', 'skills/jira/SKILL.md', 'package.json', 'src/../.claude/x', 'docs/a.md']) {
+      const r = (await tools().writeFile.execute!({ filePath, content: 'x' }, opts)) as { success: boolean };
+      expect(r.success, filePath).toBe(false);
+    }
+    expect(local.writeFile).not.toHaveBeenCalled();
+
+    await tools().writeFile.execute!({ filePath: 'src/core/trim.ts', content: 'x' }, opts);
+    expect(local.writeFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('stages only under src/ and tests/', async () => {
+    const r = (await tools().stageFiles.execute!({ files: ['src/a.ts', 'skills/jira/SKILL.md'] }, opts)) as {
+      success: boolean;
+    };
+    expect(r.success).toBe(false);
+    expect(local.stageFiles).not.toHaveBeenCalled();
+
+    await tools().stageFiles.execute!({ files: ['src/a.ts', 'tests/a.test.ts'] }, opts);
+    expect(local.stageFiles).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('isWritablePath', () => {
+  it.each([
+    ['src/index.ts', true],
+    ['./tests/core/trim.test.ts', true],
+    ['src/', false],
+    ['src', false],
+    ['src/../package.json', false],
+    ['/abs/src/x.ts', false],
+    ['src\\..\\.github\\x', false],
+    ['.github/workflows/ci.yml', false],
+    ['scripts/agents/src/x.ts', false],
+  ])('%s -> %s', (p, expected) => {
+    expect(isWritablePath(p)).toBe(expected);
+  });
+});
+
+describe('fixBranchName', () => {
+  it('is unique per workflow run and attempt', () => {
+    expect(fixBranchName(5, { GITHUB_RUN_ID: '99', GITHUB_RUN_ATTEMPT: '2' })).toBe('auto-fix/issue-5-99-2');
   });
 });
 
