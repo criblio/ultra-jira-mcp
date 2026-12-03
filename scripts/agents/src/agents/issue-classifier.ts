@@ -321,7 +321,7 @@ export function renderComment(c: Classification, mode: ClassifierMode, print: st
     '',
     verdict,
     '',
-    `${source} This is a suggestion only: the bug fix agent works on an issue only after a contributor labels it.`,
+    `${source} This is a suggestion only: the bug fix agent works on an issue only after a maintainer labels it.`,
   ].join('\n');
 }
 
