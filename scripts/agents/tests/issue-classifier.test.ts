@@ -228,7 +228,8 @@ describe('renderComment', () => {
     expect(body).toContain('shadow mode: no labels change');
     expect(body).toContain('| Kind | bug (0.90) |');
     expect(body).toContain('**Auto-fix candidate: yes.**');
-    expect(body).toContain('cribl-decision-2-4B');
+    expect(body).toContain('Classified by the Cribl decision model. This is a suggestion only');
+    expect(body).not.toContain('cribl-decision-2-4B');
   });
 
   it('shows yes/no for the chat model and says the decision model was unavailable', () => {
@@ -238,7 +239,7 @@ describe('renderComment', () => {
       'abc123'
     );
     expect(body).toContain('| Needs a design decision first | yes |');
-    expect(body).toContain('decision model was unavailable');
+    expect(body).toContain('Classified by a chat model, because the Cribl decision model was unavailable.');
     expect(body).not.toContain('shadow mode');
   });
 });
