@@ -1,0 +1,96 @@
+name: Security
+
+# Static security checks. CodeQL scans the TypeScript and the workflows
+# themselves; zizmor audits the workflows for Actions-specific risks
+# (injection, trigger misuse, token scope). Both upload SARIF to the repo's
+# code scanning page and annotate PRs instead of failing the run, so existing
+# findings can be triaged there without blocking unrelated PRs. npm audit does
+# fail the run: it is clean today, and a high-severity advisory in a shipped
+# or agent dependency should stop a merge.
+#
+# The weekly run catches new advisories and new CodeQL/zizmor rules on code
+# that hasn't changed.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+# Runs PR code. Read-only token, no secrets; jobs that upload SARIF add
+# security-events: write for themselves. Actions are pinned to commits, as
+# zizmor requires; Dependabot's github-actions updates keep the pins current.
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+
+  zizmor:
+    name: zizmor (workflow audit)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      # Only what ships to npm users: dev tooling never reaches them.
+      - name: Audit published package
+        run: npm audit --omit=dev --audit-level=high
+
+      # All of it, dev included: the agents run tsx and friends in jobs that
+      # hold GITHUB_TOKEN write scopes and model API keys.
+      - name: Audit agents
+        working-directory: scripts/agents
+        run: npm audit --audit-level=high
