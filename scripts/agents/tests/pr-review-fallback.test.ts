@@ -83,7 +83,7 @@ describe('PR review agent: making sure a review lands', () => {
     expect(result.success).toBe(true);
     expect(github.createReview).toHaveBeenCalledTimes(1);
     expect(github.createReview).toHaveBeenCalledWith(
-      expect.objectContaining({ prNumber: 42, event: 'COMMENT', body: 'Looks fine overall.' }),
+      expect.objectContaining({ prNumber: 42, event: 'COMMENT', body: '**Review agent**\n\nLooks fine overall.' }),
       expect.anything()
     );
   });
@@ -94,7 +94,7 @@ describe('PR review agent: making sure a review lands', () => {
     expect(result.success).toBe(true);
     expect(github.createReview).toHaveBeenCalledTimes(1);
     expect(github.createReview).toHaveBeenCalledWith(
-      expect.objectContaining({ body: 'From the tool' }),
+      expect.objectContaining({ body: '**Review agent**\n\nFrom the tool' }),
       expect.anything()
     );
   });

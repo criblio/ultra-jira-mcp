@@ -21,6 +21,13 @@ import { untrustedTag } from '../validation/untrusted-text.js';
 export const MAX_DIFF_CHARS = 200_000;
 
 /**
+ * Opens the review and each inline comment. Every agent posts as
+ * github-actions[bot], so the first line says which one wrote it.
+ */
+export const REVIEW_SIGNATURE = '**Review agent**';
+const signed = (body: string) => `${REVIEW_SIGNATURE}\n\n${body}`;
+
+/**
  * PR Review Agent - Reviews pull requests and suggests improvements
  */
 export class PRReviewAgent extends BaseAgent<PRReviewAgentInput, PRReviewAgentOutput> {
@@ -75,7 +82,16 @@ export class PRReviewAgent extends BaseAgent<PRReviewAgentInput, PRReviewAgentOu
             .describe('Inline comments on specific lines of code'),
         }),
         execute: (args, options) =>
-          createReview.execute!({ ...args, prNumber, enableAutoMerge: false }, options),
+          createReview.execute!(
+            {
+              ...args,
+              body: signed(args.body),
+              comments: args.comments?.map((c) => ({ ...c, body: signed(c.body) })),
+              prNumber,
+              enableAutoMerge: false,
+            },
+            options
+          ),
       }),
     };
   }

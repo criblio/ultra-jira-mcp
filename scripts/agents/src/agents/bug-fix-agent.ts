@@ -21,6 +21,9 @@ import { untrustedTag, visibleIssueText, visibleTitle } from '../validation/untr
 /** Branch the agent's PRs target. */
 const BASE_BRANCH = 'main';
 
+/** Opens the agent's issue comments: every agent posts as github-actions[bot]. */
+export const BUG_FIX_SIGNATURE = '**Bug fix agent**';
+
 /**
  * The branch the agent commits to, chosen by the harness. The model never
  * names a branch: given the choice, it could check out someone else's
@@ -122,7 +125,7 @@ export class BugFixAgent extends BaseAgent<BugFixAgentInput, BugFixAgentOutput> 
         description: `Comment on issue #${issueNumber}.`,
         inputSchema: z.object({ body: z.string().describe('Comment body') }),
         execute: (args, options) =>
-          github.commentOnIssue.execute!({ body: args.body, issueNumber }, options),
+          github.commentOnIssue.execute!({ body: `${BUG_FIX_SIGNATURE}\n\n${args.body}`, issueNumber }, options),
       }),
     };
   }
