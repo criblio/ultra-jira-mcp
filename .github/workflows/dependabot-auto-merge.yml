@@ -2,26 +2,26 @@ name: Dependabot Auto-Merge
 
 # SECURITY MODEL
 # --------------
-# This workflow runs on `pull_request_target` (privileged context). It is
-# scoped strictly to:
-#   - PRs authored by `dependabot[bot]`
-#   - PRs from the same repository (not forks)
-# Both conditions are enforced in the job-level `if` below; do not relax.
+# This workflow runs on `pull_request`, not `pull_request_target`. GitHub
+# blocks `pull_request_target` by default on public repositories since
+# 2026-12-02, and it was the wrong trigger anyway: this job checks out and
+# runs the PR's code, which `pull_request_target` would do with the base
+# repository's secrets.
 #
-# We DO check out the PR's code so we can run `npm ci`/`npm test` against it,
-# which is necessary to know whether the bump is safe. To mitigate the
-# residual risk that a dependency under update ships a malicious postinstall
-# script:
+# On `pull_request`, a Dependabot-triggered run gets only Dependabot
+# secrets (none are needed here) and a GITHUB_TOKEN limited to the
+# `permissions` below. The job runs only when Dependabot both opened the
+# PR and triggered this run, so a human push to a Dependabot branch is
+# never auto-approved.
+#
+# To limit the risk that a dependency under update ships a malicious
+# postinstall script:
 #   1. We only auto-merge patch and minor bumps (`update-type` check below).
-#   2. Major bumps fail CI here and require a human reviewer. We do not run
-#      the LLM-driven `bug-fix-agent.ts` on a Dependabot PR — running an
-#      agent off PR code in a privileged context is an RCE pattern.
-#
-# Together this gives Dependabot enough autonomy to keep deps current while
-# leaving every code-modifying step under human review.
+#   2. Major bumps fail here and require a human reviewer. We do not run
+#      the LLM-driven `bug-fix-agent.ts` on a Dependabot PR.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     paths-ignore:
       - '.github/workflows/**'
@@ -40,10 +40,10 @@ permissions:
 jobs:
   test-and-merge:
     runs-on: ubuntu-latest
-    environment: jira-mcp
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.user.login == 'dependabot[bot]' &&
+       github.actor == 'dependabot[bot]' &&
        github.event.pull_request.head.repo.full_name == github.repository)
 
     steps:
@@ -61,7 +61,7 @@ jobs:
       # Use Dependabot's metadata action to extract update-type. This is the
       # canonical pattern for restricting auto-merge by semver scope.
       - name: Dependabot metadata
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         id: dependabot-metadata
         uses: dependabot/fetch-metadata@v3
         with:
@@ -69,7 +69,7 @@ jobs:
 
       - name: Refuse major version bumps
         if: >-
-          github.event_name == 'pull_request_target' &&
+          github.event_name == 'pull_request' &&
           steps.dependabot-metadata.outputs.update-type == 'version-update:semver-major'
         run: |
           echo "::error::Major version bump detected. Auto-merge refused; a human reviewer must validate."
@@ -83,7 +83,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: refs/pull/${{ steps.pr-info.outputs.pr_number }}/head
-          token: ${{ secrets.PAT_TOKEN }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
