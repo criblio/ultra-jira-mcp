@@ -42,6 +42,12 @@ export class BugFixAgent extends BaseAgent<BugFixAgentInput, BugFixAgentOutput> 
   readonly name = 'bug-fix-agent';
   readonly description = 'Reads bug issues, validates them, implements fixes, and creates PRs';
 
+  // A fix needs reading, then writing, then branch, stage, commit, push, PR
+  // and comment: about eight steps after the reading. A 15-step budget ran
+  // out right after the push on a five-file change, leaving a branch with
+  // no PR.
+  protected override maxSteps = 40;
+
   getTools(context: AgentContext): ToolSet {
     // No test, lint, type-check or install tools. Each runs repo code the
     // agent may have just written, inside a job that holds GITHUB_TOKEN and
@@ -199,6 +205,17 @@ the issue.`;
             }
           }
         }
+      }
+
+      // A pushed branch with no PR means the run stopped partway (usually the
+      // step budget), not that the agent chose to skip the issue.
+      const pushed = toolCalls.some(
+        (c) => c.name === 'push' && (c.result as { success?: boolean } | undefined)?.success
+      );
+      const lastIssue = issuesProcessed[issuesProcessed.length - 1];
+      if (pushed && issuesFixed === 0 && lastIssue) {
+        lastIssue.status = 'failed';
+        lastIssue.reason = 'Pushed a branch but opened no PR';
       }
 
       const issuesSkipped = issuesProcessed.filter((i) => i.status === 'skipped').length;
@@ -499,7 +516,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       };
       const result = await agent.execute(input, context);
       results.push(result);
-      if (!result.success) allSucceeded = false;
+      if (!result.success || result.data?.issuesProcessed.some((i) => i.status === 'failed')) {
+        allSucceeded = false;
+      }
     }
 
     console.log(JSON.stringify(results, null, 2));
