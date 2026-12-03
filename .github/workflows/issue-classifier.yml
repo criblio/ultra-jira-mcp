@@ -1,0 +1,81 @@
+name: Issue Classifier
+
+# Comments an auto-fix assessment on each new or edited issue: whether it
+# looks like a small, clear bug the bug fix agent could take on. It only
+# suggests. The bug fix agent still runs only on an issue that someone with
+# write access labels auto-fix-approved.
+#
+# SECURITY MODEL
+# --------------
+# Anyone can open an issue, so this job reads untrusted text while holding
+# the model keys. It runs main's code only (the `issues` event always runs
+# the default branch), runs no tools but the classifier, and its token can
+# only write issues. Both models' answers are reduced to enums and numbers
+# before they reach the comment, so issue text can't make the bot post
+# arbitrary content.
+#
+# CLASSIFIER_MODE: `shadow` only comments. `active` also adds or removes the
+# auto-fix-candidate label. Stay in shadow until the answers have been
+# checked against real issues.
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Issue number to classify'
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+
+# Rapid edits classify once, on the latest text.
+concurrency:
+  group: issue-classifier-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: jira-mcp
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.state == 'open' && github.actor != 'github-actions[bot]')
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: scripts/agents/package-lock.json
+
+      - name: Install agent dependencies
+        working-directory: scripts/agents
+        run: npm ci
+
+      - name: Classify the issue
+        working-directory: scripts/agents
+        run: npx tsx src/agents/issue-classifier.ts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          CLASSIFIER_MODE: shadow
+          # Cribl's decision model (cribl-ai /api/proxy/decisions). It runs on
+          # a temporary preview host for now, so any failure falls back to the
+          # chat providers below. Unset skips it.
+          DECISIONS_API_URL: ${{ secrets.DECISIONS_API_URL }}
+          CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
+          CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
