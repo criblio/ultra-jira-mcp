@@ -14,13 +14,18 @@
  * Neither model's free text reaches the comment, only enums and numbers.
  */
 
+import { createHash } from 'node:crypto';
 import { Octokit } from '@octokit/rest';
 import { generateText, Output, type LanguageModel } from 'ai';
 import { z } from 'zod';
 import { getConfig } from '../config.js';
 import { getModelRouter } from '../model-router.js';
 
-export const COMMENT_MARKER = '<!-- jira-mcp-issue-classifier -->';
+/** Opens the comment's first line: `<!-- jira-mcp-issue-classifier fingerprint=… -->`. */
+export const COMMENT_MARKER = '<!-- jira-mcp-issue-classifier';
+// Bump when the questions, thresholds or comment change, so every issue is
+// classified again on its next edit instead of keeping the old answer.
+export const CLASSIFIER_VERSION = 1;
 export const CANDIDATE_LABEL = 'auto-fix-candidate';
 const CONSUMER = 'jira-mcp-issue-classifier';
 /** Long bodies are mostly logs and stack traces; the start says what's wrong. */
@@ -87,6 +92,23 @@ export function buildState(issue: IssueInput): string {
   const body =
     issue.body.length > MAX_BODY_CHARS ? `${issue.body.slice(0, MAX_BODY_CHARS)}\n[truncated]` : issue.body;
   return JSON.stringify({ title: issue.title, body });
+}
+
+/**
+ * Identifies what a classification was based on: the text the models see
+ * (so an edit past the truncation point doesn't count), the mode (so
+ * switching to active applies labels), and the classifier version.
+ */
+export function fingerprint(issue: IssueInput, mode: ClassifierMode): string {
+  return createHash('sha256')
+    .update(JSON.stringify([CLASSIFIER_VERSION, mode, buildState(issue)]))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/** The fingerprint in a classifier comment's marker, if it has one. */
+export function readFingerprint(body: string): string | undefined {
+  return body.match(/^<!-- jira-mcp-issue-classifier fingerprint=([0-9a-f]+) -->/)?.[1];
 }
 
 export function buildDecisionRequest(issue: IssueInput, mode: ClassifierMode) {
@@ -271,7 +293,7 @@ export function assess(c: Classification): { candidate: boolean; reasons: string
   return { candidate: reasons.length === 0, reasons };
 }
 
-export function renderComment(c: Classification, mode: ClassifierMode): string {
+export function renderComment(c: Classification, mode: ClassifierMode, print: string): string {
   const { candidate, reasons } = assess(c);
   const calibrated = c.source.via === 'decision-model';
   const show = (p: number) => (calibrated ? p.toFixed(2) : p >= 0.5 ? 'yes' : 'no');
@@ -289,7 +311,7 @@ export function renderComment(c: Classification, mode: ClassifierMode): string {
     ? `Classified by the decision model ${c.source.model}; answers are probabilities from 0 to 1.`
     : `Classified by the chat model (${c.source.model}) as yes/no answers; the decision model was unavailable.`;
   return [
-    COMMENT_MARKER,
+    `${COMMENT_MARKER} fingerprint=${print} -->`,
     `### Auto-fix assessment${mode === 'shadow' ? ' (shadow mode: no labels change)' : ''}`,
     '',
     '| Question | Answer |',
@@ -302,23 +324,31 @@ export function renderComment(c: Classification, mode: ClassifierMode): string {
   ].join('\n');
 }
 
-/** Edits the classifier's earlier comment if there is one, so edits don't pile up comments. */
-export async function upsertComment(
+/** The classifier's own earlier comment. Only the bot's: anyone can paste the marker. */
+export async function findClassifierComment(
   octokit: Octokit,
-  params: { owner: string; repo: string; issueNumber: number; body: string }
-): Promise<void> {
-  const { owner, repo, issueNumber, body } = params;
+  params: { owner: string; repo: string; issueNumber: number }
+): Promise<{ id: number; body: string } | undefined> {
   const comments = await octokit.paginate(octokit.issues.listComments, {
-    owner,
-    repo,
-    issue_number: issueNumber,
+    owner: params.owner,
+    repo: params.repo,
+    issue_number: params.issueNumber,
     per_page: 100,
   });
   const mine = comments.find(
     (c) => c.user?.login === 'github-actions[bot]' && c.body?.startsWith(COMMENT_MARKER)
   );
-  if (mine) {
-    await octokit.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+  return mine ? { id: mine.id, body: mine.body ?? '' } : undefined;
+}
+
+/** Edits the earlier comment if there is one, so edits don't pile up comments. */
+export async function upsertComment(
+  octokit: Octokit,
+  params: { owner: string; repo: string; issueNumber: number; body: string; existingId?: number }
+): Promise<void> {
+  const { owner, repo, issueNumber, body, existingId } = params;
+  if (existingId !== undefined) {
+    await octokit.issues.updateComment({ owner, repo, comment_id: existingId, body });
   } else {
     await octokit.issues.createComment({ owner, repo, issue_number: issueNumber, body });
   }
@@ -362,14 +392,28 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       return;
     }
 
-    const classification = await classifyIssue(
-      { number: issueNumber, title: issue.title, body: issue.body ?? '' },
-      { decisionsUrl: process.env.DECISIONS_API_URL || undefined, mode }
-    );
+    const input = { number: issueNumber, title: issue.title, body: issue.body ?? '' };
+    const print = fingerprint(input, mode);
+    const existing = await findClassifierComment(octokit, { owner, repo, issueNumber });
+    if (existing && readFingerprint(existing.body) === print) {
+      console.log(`#${issueNumber} is unchanged since it was classified (fingerprint ${print}); skipping.`);
+      return;
+    }
+
+    const classification = await classifyIssue(input, {
+      decisionsUrl: process.env.DECISIONS_API_URL || undefined,
+      mode,
+    });
     const { candidate, reasons } = assess(classification);
     console.log(JSON.stringify({ issue: issueNumber, mode, candidate, reasons, classification }));
 
-    await upsertComment(octokit, { owner, repo, issueNumber, body: renderComment(classification, mode) });
+    await upsertComment(octokit, {
+      owner,
+      repo,
+      issueNumber,
+      body: renderComment(classification, mode, print),
+      existingId: existing?.id,
+    });
     if (mode === 'active') {
       const hasLabel = issue.labels.some((l) => (typeof l === 'string' ? l : l.name) === CANDIDATE_LABEL);
       await applyLabel(octokit, { owner, repo, issueNumber, candidate, hasLabel });

@@ -11,8 +11,11 @@ import {
   classifyWithChatProviders,
   classifyWithDecisionModel,
   COMMENT_MARKER,
+  findClassifierComment,
+  fingerprint,
   MAX_BODY_CHARS,
   parseDecision,
+  readFingerprint,
   renderComment,
   upsertComment,
   type Classification,
@@ -219,8 +222,9 @@ describe('assess', () => {
 
 describe('renderComment', () => {
   it('starts with the marker and shows probabilities from the decision model', () => {
-    const body = renderComment(bugClassification, 'shadow');
-    expect(body.startsWith(COMMENT_MARKER)).toBe(true);
+    const body = renderComment(bugClassification, 'shadow', 'abc123');
+    expect(body.split('\n')[0]).toBe(`${COMMENT_MARKER} fingerprint=abc123 -->`);
+    expect(readFingerprint(body)).toBe('abc123');
     expect(body).toContain('shadow mode: no labels change');
     expect(body).toContain('| Kind | bug (0.90) |');
     expect(body).toContain('**Auto-fix candidate: yes.**');
@@ -230,7 +234,8 @@ describe('renderComment', () => {
   it('shows yes/no for the chat model and says the decision model was unavailable', () => {
     const body = renderComment(
       { ...bugClassification, needsDesign: 1, source: { via: 'chat-model', model: 'cribl-streamai' } },
-      'active'
+      'active',
+      'abc123'
     );
     expect(body).toContain('| Needs a design decision first | yes |');
     expect(body).toContain('decision model was unavailable');
@@ -238,7 +243,31 @@ describe('renderComment', () => {
   });
 });
 
-describe('upsertComment', () => {
+describe('fingerprint', () => {
+  it('is stable for the same text and mode', () => {
+    expect(fingerprint(issue, 'shadow')).toBe(fingerprint({ ...issue }, 'shadow'));
+    expect(fingerprint(issue, 'shadow')).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('changes with the title, the body or the mode', () => {
+    const base = fingerprint(issue, 'shadow');
+    expect(fingerprint({ ...issue, title: 'Other' }, 'shadow')).not.toBe(base);
+    expect(fingerprint({ ...issue, body: 'Other' }, 'shadow')).not.toBe(base);
+    expect(fingerprint(issue, 'active')).not.toBe(base);
+  });
+
+  it('ignores edits past the text the models see', () => {
+    const long = { ...issue, body: 'x'.repeat(MAX_BODY_CHARS + 10) };
+    expect(fingerprint({ ...long, body: `${long.body}more` }, 'shadow')).toBe(fingerprint(long, 'shadow'));
+  });
+
+  it('reads nothing from a comment without a fingerprint', () => {
+    expect(readFingerprint('<!-- jira-mcp-issue-classifier -->\nold')).toBeUndefined();
+    expect(readFingerprint('hello')).toBeUndefined();
+  });
+});
+
+describe('classifier comment', () => {
   function fakeOctokit(existing: { id: number; user: { login: string }; body: string }[]) {
     const issues = {
       listComments: vi.fn(),
@@ -248,22 +277,37 @@ describe('upsertComment', () => {
     const octokit = { issues, paginate: vi.fn(async () => existing) } as unknown as Octokit;
     return { octokit, issues };
   }
-  const params = { owner: 'o', repo: 'r', issueNumber: 7, body: `${COMMENT_MARKER}\nnew` };
+  const where = { owner: 'o', repo: 'r', issueNumber: 7 };
+  const body = `${COMMENT_MARKER} fingerprint=abc -->\nnew`;
 
-  it("edits the classifier's earlier comment", async () => {
-    const { octokit, issues } = fakeOctokit([
+  it("finds the bot's own comment", async () => {
+    const { octokit } = fakeOctokit([
       { id: 1, user: { login: 'someone' }, body: 'hi' },
-      { id: 2, user: { login: 'github-actions[bot]' }, body: `${COMMENT_MARKER}\nold` },
+      { id: 2, user: { login: 'github-actions[bot]' }, body: `${COMMENT_MARKER} fingerprint=abc -->\nold` },
     ]);
-    await upsertComment(octokit, params);
-    expect(issues.updateComment).toHaveBeenCalledWith({ owner: 'o', repo: 'r', comment_id: 2, body: params.body });
+    expect(await findClassifierComment(octokit, where)).toEqual({
+      id: 2,
+      body: `${COMMENT_MARKER} fingerprint=abc -->\nold`,
+    });
+  });
+
+  it("ignores the marker in someone else's comment", async () => {
+    const { octokit } = fakeOctokit([
+      { id: 3, user: { login: 'someone' }, body: `${COMMENT_MARKER} fingerprint=abc -->\nfake` },
+    ]);
+    expect(await findClassifierComment(octokit, where)).toBeUndefined();
+  });
+
+  it('edits the earlier comment when there is one', async () => {
+    const { octokit, issues } = fakeOctokit([]);
+    await upsertComment(octokit, { ...where, body, existingId: 2 });
+    expect(issues.updateComment).toHaveBeenCalledWith({ owner: 'o', repo: 'r', comment_id: 2, body });
     expect(issues.createComment).not.toHaveBeenCalled();
   });
 
-  it("ignores a marker in someone else's comment and posts its own", async () => {
-    const { octokit, issues } = fakeOctokit([{ id: 3, user: { login: 'someone' }, body: `${COMMENT_MARKER}\nfake` }]);
-    await upsertComment(octokit, params);
-    expect(issues.updateComment).not.toHaveBeenCalled();
-    expect(issues.createComment).toHaveBeenCalledWith({ owner: 'o', repo: 'r', issue_number: 7, body: params.body });
+  it('posts a new comment otherwise', async () => {
+    const { octokit, issues } = fakeOctokit([]);
+    await upsertComment(octokit, { ...where, body });
+    expect(issues.createComment).toHaveBeenCalledWith({ owner: 'o', repo: 'r', issue_number: 7, body });
   });
 });
