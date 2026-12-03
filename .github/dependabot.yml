@@ -6,6 +6,11 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # Wait before proposing a release, so a compromised one is likelier to
+    # be caught and pulled first. Security updates don't wait.
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
     groups:
       dev-dependencies:
         dependency-type: "development"
@@ -18,15 +23,20 @@ updates:
           - "minor"
           - "patch"
 
-  # Agent dependencies
+  # Agent dependencies. These run beside the model keys, so they wait
+  # longer, and dependabot-auto-merge.yml leaves them to a human.
   - package-ecosystem: "npm"
     directory: "/scripts/agents"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7

@@ -19,6 +19,11 @@ name: Dependabot Auto-Merge
 #   1. We only auto-merge patch and minor bumps (`update-type` check below).
 #   2. Major bumps fail here and require a human reviewer. We do not run
 #      the LLM-driven `bug-fix-agent.ts` on a Dependabot PR.
+#   3. Updates in /scripts/agents need a human too: those packages run in
+#      the agent jobs, which hold the model keys and a write token.
+#   4. dependabot.yml waits a few days after a release before proposing it,
+#      so a compromised release is likelier to be pulled first.
+#   5. A manual dispatch approves only a PR Dependabot opened.
 
 on:
   pull_request:
@@ -49,14 +54,16 @@ jobs:
     steps:
       - name: Get PR info
         id: pr-info
-        run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            echo "pr_number=${{ inputs.pr_number }}" >> $GITHUB_OUTPUT
-          else
-            echo "pr_number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-          fi
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_PR: ${{ inputs.pr_number }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          pr="${INPUT_PR:-$EVENT_PR}"
+          if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
+            echo "::error::PR number '$pr' is not a number."
+            exit 1
+          fi
+          echo "pr_number=$pr" >> "$GITHUB_OUTPUT"
 
       # Use Dependabot's metadata action to extract update-type. This is the
       # canonical pattern for restricting auto-merge by semver scope.
@@ -67,17 +74,46 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Refuse updates to the agents' dependencies
+        if: >-
+          github.event_name == 'pull_request' &&
+          steps.dependabot-metadata.outputs.directory == '/scripts/agents'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
+        run: |
+          echo "::error::This updates scripts/agents, whose packages run beside the model keys. Auto-merge refused; a human reviewer must validate."
+          gh pr comment "$PR_NUMBER" --body \
+            "This updates \`scripts/agents\`, whose packages run in the agent workflows beside the model keys. Auto-merge is disabled for these updates; please review manually."
+          exit 1
+
+      # A dispatch names any PR number, and this job approves what it tests.
+      - name: Refuse a dispatch for a PR Dependabot didn't open
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
+        run: |
+          author=$(gh pr view "$PR_NUMBER" --json author --jq .author.login)
+          if [ "$author" != "app/dependabot" ]; then
+            echo "::error::PR #$PR_NUMBER was opened by $author, not Dependabot. Refusing to approve it."
+            exit 1
+          fi
+
       - name: Refuse major version bumps
         if: >-
           github.event_name == 'pull_request' &&
           steps.dependabot-metadata.outputs.update-type == 'version-update:semver-major'
         run: |
           echo "::error::Major version bump detected. Auto-merge refused; a human reviewer must validate."
-          gh pr comment "${{ steps.pr-info.outputs.pr_number }}" --body \
-            "Major version bump detected for \`${{ steps.dependabot-metadata.outputs.dependency-names }}\`. Auto-merge is disabled for major bumps — please review manually."
+          gh pr comment "$PR_NUMBER" --body \
+            "Major version bump detected for \`$DEPENDENCY_NAMES\`. Auto-merge is disabled for major bumps — please review manually."
           exit 1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
+          DEPENDENCY_NAMES: ${{ steps.dependabot-metadata.outputs.dependency-names }}
 
       - name: Checkout PR
         uses: actions/checkout@v7
@@ -102,14 +138,16 @@ jobs:
 
       - name: Enable auto-merge
         if: success()
-        run: gh pr merge --auto --squash "${{ steps.pr-info.outputs.pr_number }}"
+        run: gh pr merge --auto --squash "$PR_NUMBER"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
 
       - name: Approve PR
         if: success()
-        run: gh pr review --approve "${{ steps.pr-info.outputs.pr_number }}"
+        run: gh pr review --approve "$PR_NUMBER"
         env:
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
           # Built-in token, not a PAT: the enterprise rejects fine-grained PATs
           # with a lifetime over 366 days. Requires the repo setting "Allow
           # GitHub Actions to create and approve pull requests".

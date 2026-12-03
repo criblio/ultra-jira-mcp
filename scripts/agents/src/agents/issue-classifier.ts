@@ -12,6 +12,10 @@
  * model, so the result is a suggestion: the bug fix agent still runs only
  * on an issue that someone with write access labelled auto-fix-approved.
  * Neither model's free text reaches the comment, only enums and numbers.
+ *
+ * Both models see only the text GitHub shows. Anything hidden in the raw
+ * body is named in the comment, and an issue with hidden text is never a
+ * candidate: the maintainer should see it before approving.
  */
 
 import { createHash } from 'node:crypto';
@@ -20,12 +24,13 @@ import { generateText, Output, type LanguageModel } from 'ai';
 import { z } from 'zod';
 import { getConfig } from '../config.js';
 import { getModelRouter } from '../model-router.js';
+import { type HiddenKind, untrustedTag, visibleIssueText, visibleTitle } from '../validation/untrusted-text.js';
 
 /** Opens the comment's first line: `<!-- jira-mcp-issue-classifier fingerprint=… -->`. */
 export const COMMENT_MARKER = '<!-- jira-mcp-issue-classifier';
 // Bump when the questions, thresholds or comment change, so every issue is
 // classified again on its next edit instead of keeping the old answer.
-export const CLASSIFIER_VERSION = 2;
+export const CLASSIFIER_VERSION = 3;
 export const CANDIDATE_LABEL = 'auto-fix-candidate';
 const CONSUMER = 'jira-mcp-issue-classifier';
 /** Long bodies are mostly logs and stack traces; the start says what's wrong. */
@@ -88,20 +93,28 @@ export const THRESHOLDS = {
   securitySensitive: 0.4,
 } as const;
 
+/** Text GitHub doesn't show in the issue's title or body, by kind. */
+export function hiddenContent(issue: IssueInput): HiddenKind[] {
+  return [...new Set([...visibleTitle(issue.title).hidden, ...visibleIssueText(issue.body).hidden])];
+}
+
+/** The issue as the models see it: the visible text only. */
 export function buildState(issue: IssueInput): string {
-  const body =
-    issue.body.length > MAX_BODY_CHARS ? `${issue.body.slice(0, MAX_BODY_CHARS)}\n[truncated]` : issue.body;
-  return JSON.stringify({ title: issue.title, body });
+  const title = visibleTitle(issue.title).text;
+  const visible = visibleIssueText(issue.body).text;
+  const body = visible.length > MAX_BODY_CHARS ? `${visible.slice(0, MAX_BODY_CHARS)}\n[truncated]` : visible;
+  return JSON.stringify({ title, body });
 }
 
 /**
  * Identifies what a classification was based on: the text the models see
- * (so an edit past the truncation point doesn't count), the mode (so
- * switching to active applies labels), and the classifier version.
+ * (so an edit past the truncation point doesn't count), what was hidden
+ * from them, the mode (so switching to active applies labels), and the
+ * classifier version.
  */
 export function fingerprint(issue: IssueInput, mode: ClassifierMode): string {
   return createHash('sha256')
-    .update(JSON.stringify([CLASSIFIER_VERSION, mode, buildState(issue)]))
+    .update(JSON.stringify([CLASSIFIER_VERSION, mode, buildState(issue), hiddenContent(issue)]))
     .digest('hex')
     .slice(0, 16);
 }
@@ -218,10 +231,11 @@ export async function classifyWithChatModel(
   model: LanguageModel,
   modelLabel: string
 ): Promise<Classification> {
+  const tag = untrustedTag('UNTRUSTED_ISSUE');
   const { output } = await generateText({
     model,
     system: CHAT_SYSTEM,
-    prompt: `<UNTRUSTED_ISSUE issue="${issue.number}">\n${buildState(issue)}\n</UNTRUSTED_ISSUE>`,
+    prompt: `<${tag} issue="${issue.number}">\n${buildState(issue)}\n</${tag}>`,
     output: Output.object({ schema: chatSchema }),
     maxOutputTokens: 1_000,
   });
@@ -282,8 +296,12 @@ export async function classifyIssue(
 }
 
 /** Whether to suggest the issue for the bug fix agent, and why not if not. */
-export function assess(c: Classification): { candidate: boolean; reasons: string[] } {
+export function assess(
+  c: Classification,
+  hidden: readonly HiddenKind[] = []
+): { candidate: boolean; reasons: string[] } {
   const reasons: string[] = [];
+  if (hidden.length) reasons.push('it contains text GitHub does not show');
   if (c.kind !== 'bug') reasons.push(`it reads as ${c.kind === 'question' ? 'a question' : `a ${c.kind} request`}, not a bug`);
   else if (c.kindProbability < THRESHOLDS.kindBug) reasons.push('it is not clearly a bug');
   if (c.clear < THRESHOLDS.clear) reasons.push('the expected behavior is not clear enough');
@@ -293,8 +311,21 @@ export function assess(c: Classification): { candidate: boolean; reasons: string
   return { candidate: reasons.length === 0, reasons };
 }
 
-export function renderComment(c: Classification, mode: ClassifierMode, print: string): string {
-  const { candidate, reasons } = assess(c);
+const HIDDEN_LABELS: Record<HiddenKind, string> = {
+  'html-comment': 'HTML comments',
+  'unrendered-html': 'HTML GitHub drops',
+  'attribute-text': 'long alt or title text',
+  'link-definition': 'link definitions with titles',
+  'invisible-unicode': 'invisible Unicode',
+};
+
+export function renderComment(
+  c: Classification,
+  mode: ClassifierMode,
+  print: string,
+  hidden: readonly HiddenKind[] = []
+): string {
+  const { candidate, reasons } = assess(c, hidden);
   const calibrated = c.source.via === 'decision-model';
   const show = (p: number) => (calibrated ? p.toFixed(2) : p >= 0.5 ? 'yes' : 'no');
   const rows: [string, string][] = [
@@ -303,6 +334,7 @@ export function renderComment(c: Classification, mode: ClassifierMode, print: st
     ['Small, contained change', show(c.small)],
     ['Needs a design decision first', show(c.needsDesign)],
     ['Touches security-sensitive behavior', show(c.securitySensitive)],
+    ['Text GitHub does not show', hidden.length ? `yes: ${hidden.map((k) => HIDDEN_LABELS[k]).join(', ')}` : 'no'],
   ];
   const verdict = candidate
     ? `**Auto-fix candidate: yes.**${mode === 'active' ? ` Labelled \`${CANDIDATE_LABEL}\`.` : ''}`
@@ -322,6 +354,12 @@ export function renderComment(c: Classification, mode: ClassifierMode, print: st
     verdict,
     '',
     `${source} This is a suggestion only: the bug fix agent works on an issue only after a maintainer labels it.`,
+    ...(hidden.length
+      ? [
+          '',
+          'The issue source has text the page does not show. The models read only the visible text, but check the source (Edit) before approving.',
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -405,14 +443,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       decisionsUrl: process.env.DECISIONS_API_URL || undefined,
       mode,
     });
-    const { candidate, reasons } = assess(classification);
-    console.log(JSON.stringify({ issue: issueNumber, mode, candidate, reasons, classification }));
+    const hidden = hiddenContent(input);
+    const { candidate, reasons } = assess(classification, hidden);
+    console.log(JSON.stringify({ issue: issueNumber, mode, candidate, reasons, hidden, classification }));
 
     await upsertComment(octokit, {
       owner,
       repo,
       issueNumber,
-      body: renderComment(classification, mode, print),
+      body: renderComment(classification, mode, print, hidden),
       existingId: existing?.id,
     });
     if (mode === 'active') {

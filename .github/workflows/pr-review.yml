@@ -16,6 +16,12 @@ name: PR Review Agent
 # Do not add a `git checkout refs/pull/.../head` step here, and do not let
 # the agent's tools open files outside of `scripts/agents/`. See
 # scripts/agents/src/validation/safety-checker.ts.
+#
+# The diff can also steer the model, so the review is advice, never a gate:
+# the agent can't approve, and main requires a human approval.
+#
+# Workflow inputs and step outputs reach shell steps through `env`, never
+# `${{ }}` inside `run`, where a crafted value would be run as shell.
 
 on:
   pull_request_target:
@@ -25,9 +31,19 @@ on:
     # the final v2 -> main PR needs agent review.
     branches-ignore:
       - v2
-    paths-ignore:
-      - '.github/workflows/**'
-      - '**.md'
+    # Skip docs, but not Markdown that is a prompt: the skill ships in the
+    # npm package and steers agents, and CLAUDE.md and .claude/ steer
+    # contributors' agents.
+    paths:
+      - '**'
+      - '!.github/workflows/**'
+      - '!**.md'
+      - 'skills/**'
+      - '.claude/**'
+      - 'CLAUDE.md'
+      - 'AGENTS.md'
+  # The bug fix agent dispatches this on the PRs it opens, since GitHub
+  # doesn't run pull_request_target for PRs opened with GITHUB_TOKEN.
   workflow_dispatch:
     inputs:
       pr_number:
@@ -47,17 +63,30 @@ permissions:
   contents: read
   pull-requests: write
 
+# One review per PR at a time: a burst of pushes reviews only the latest.
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
 jobs:
   review-pr:
     runs-on: ubuntu-latest
     environment: jira-mcp
+    outputs:
+      pr_number: ${{ steps.pr-number.outputs.pr_number }}
+      state: ${{ steps.pr-state.outputs.state }}
     # Skip Dependabot PRs by author, not actor: a person updating a
     # Dependabot branch is the actor, and those PRs still get no review.
-    # Skip our own bot's events too, so a review can't loop. A manual
-    # workflow_dispatch has no pull_request and always runs.
+    # Skip our own bot's PR events too, so a review can't loop. A
+    # workflow_dispatch always runs, including those from the bug fix and
+    # review fix agents. The review fix cycle (this review, start-follow-up,
+    # review-fix.yml, its push, this review again) ends because the review
+    # fix agent removes the auto-fix-review label before it runs, so the
+    # next start-follow-up finds no label.
     if: >-
-      github.actor != 'github-actions[bot]' &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      github.event_name == 'workflow_dispatch' ||
+      (github.actor != 'github-actions[bot]' &&
+       github.event.pull_request.user.login != 'dependabot[bot]')
 
     steps:
       # Always check out main. Never the PR. The PR's contents are pulled in
@@ -73,32 +102,38 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+          cache-dependency-path: scripts/agents/package-lock.json
 
-      - name: Install dependencies (from main)
-        run: npm ci
-
+      # The agent's own dependencies only, without install scripts: a
+      # compromised dependency release would otherwise run next to the keys.
       - name: Install agent dependencies (from main)
-        run: cd scripts/agents && npm ci
+        working-directory: scripts/agents
+        run: npm ci --ignore-scripts
 
       - name: Determine PR Number
         id: pr-number
+        env:
+          INPUT_PR: ${{ inputs.pr_number }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ -n "${{ inputs.pr_number }}" ]; then
-            echo "pr_number=${{ inputs.pr_number }}" >> $GITHUB_OUTPUT
-          else
-            echo "pr_number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
+          pr="${INPUT_PR:-$EVENT_PR}"
+          if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
+            echo "::error::PR number '$pr' is not a number."
+            exit 1
           fi
+          echo "pr_number=$pr" >> "$GITHUB_OUTPUT"
 
       - name: Check PR state
         id: pr-state
         run: |
-          PR_STATE=$(gh pr view "${{ steps.pr-number.outputs.pr_number }}" --json state --jq .state)
-          echo "state=$PR_STATE" >> $GITHUB_OUTPUT
+          PR_STATE=$(gh pr view "$PR_NUMBER" --json state --jq .state)
+          echo "state=$PR_STATE" >> "$GITHUB_OUTPUT"
           if [ "$PR_STATE" != "OPEN" ]; then
             echo "PR is $PR_STATE, skipping review"
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr-number.outputs.pr_number }}
 
       # Fetch the diff via the GitHub API as data. We never `git checkout` the
       # PR ref into the workspace.
@@ -107,16 +142,18 @@ jobs:
         run: |
           gh api \
             -H "Accept: application/vnd.github.v3.diff" \
-            "/repos/${{ github.repository }}/pulls/${{ steps.pr-number.outputs.pr_number }}" \
+            "/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
             > pr-diff.patch
           echo "Diff size: $(wc -c < pr-diff.patch) bytes"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr-number.outputs.pr_number }}
 
       - name: Run PR Review Agent (from main)
         if: steps.pr-state.outputs.state == 'OPEN'
         id: pr-review-agent
-        run: npx tsx scripts/agents/src/agents/pr-review-agent.ts
+        # The explicit path keeps npx from fetching tsx itself.
+        run: scripts/agents/node_modules/.bin/tsx scripts/agents/src/agents/pr-review-agent.ts
         env:
           # The job's own token, not a PAT: the agent can't approve (see
           # getTools in pr-review-agent.ts), so it needs nothing a PAT adds,
@@ -135,16 +172,45 @@ jobs:
 
       - name: Post summary
         if: always()
+        env:
+          PR_NUMBER: ${{ steps.pr-number.outputs.pr_number }}
+          PR_STATE: ${{ steps.pr-state.outputs.state }}
+          FOCUS_AREAS: ${{ inputs.focus_areas || 'security,logic,tests' }}
+          SUGGEST_TESTS: ${{ inputs.suggest_tests || 'true' }}
         run: |
-          echo "## PR Review Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ steps.pr-state.outputs.state }}" != "OPEN" ]; then
-            echo "PR #${{ steps.pr-number.outputs.pr_number }} is ${{ steps.pr-state.outputs.state }}, review skipped." >> $GITHUB_STEP_SUMMARY
-          else
-            echo "The PR Review Agent has completed analyzing PR #${{ steps.pr-number.outputs.pr_number }}." >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "### Configuration" >> $GITHUB_STEP_SUMMARY
-            echo "- PR Number: #${{ steps.pr-number.outputs.pr_number }}" >> $GITHUB_STEP_SUMMARY
-            echo "- Focus Areas: ${{ inputs.focus_areas || 'security,logic,tests' }}" >> $GITHUB_STEP_SUMMARY
-            echo "- Suggest Tests: ${{ inputs.suggest_tests || 'true' }}" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## PR Review Summary"
+            echo ""
+            if [ "$PR_STATE" != "OPEN" ]; then
+              echo "PR #$PR_NUMBER is $PR_STATE, review skipped."
+            else
+              echo "The PR Review Agent has completed analyzing PR #$PR_NUMBER."
+              echo ""
+              echo "### Configuration"
+              echo "- PR Number: #$PR_NUMBER"
+              echo "- Focus Areas: $FOCUS_AREAS"
+              echo "- Suggest Tests: $SUGGEST_TESTS"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # A PR a maintainer labelled auto-fix-review gets its findings followed up
+  # once this review is posted. A separate job, so the review job's token
+  # never holds actions: write. No model keys here.
+  start-follow-up:
+    needs: review-pr
+    if: ${{ !cancelled() && needs.review-pr.result == 'success' && needs.review-pr.outputs.state == 'OPEN' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Start the review fix agent if the PR asks for it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.review-pr.outputs.pr_number }}
+        run: |
+          if gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name' | grep -qx 'auto-fix-review'; then
+            echo "Starting the review fix agent on #$PR_NUMBER"
+            gh workflow run review-fix.yml -f pr_number="$PR_NUMBER"
           fi

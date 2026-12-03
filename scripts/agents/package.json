@@ -15,13 +15,16 @@
     "classify-issue": "tsx src/agents/issue-classifier.ts"
   },
   "dependencies": {
-    "ai": "^6.0.317",
-    "@ai-sdk/google": "^3.0.139",
     "@ai-sdk/anthropic": "^3.0.135",
+    "@ai-sdk/google": "^3.0.139",
     "@octokit/rest": "^22.0.1",
+    "ai": "^6.0.317",
+    "dotenv": "^17.4.2",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
     "ultra-mcp-toolkit": "^1.6.3",
-    "zod": "^4.6.7",
-    "dotenv": "^17.4.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
