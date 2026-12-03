@@ -35,7 +35,7 @@ describe("assertServerReadablePath", () => {
 
   it("refuses a path in remote mode with a clear message", () => {
     expect(() => assertServerReadablePath("/tmp/shot.png", "remote")).toThrow(
-      /shared over HTTP.*\/tmp\/shot\.png/,
+      /\/tmp\/shot\.png.*shared over HTTP/,
     );
   });
 });
