@@ -4,6 +4,7 @@ import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { createFileTools } from './file-tools.js';
 import { createGitTools } from './git-tools.js';
+import { READ_PROTECTED } from '../validation/safety-checker.js';
 
 /**
  * Where an agent that edits code may write and stage. The rest of the repo
@@ -24,6 +25,21 @@ function outsideWritable(paths: unknown[]): { success: false; error: string } | 
   return bad.length
     ? { success: false, error: `Only files under ${WRITABLE_DIRS.join(' or ')} can be changed: ${bad.join(', ')}` }
     : null;
+}
+
+/**
+ * readFile, listFiles, fileExists and getDiff, allowed anywhere in the repo
+ * except secrets and .git (READ_PROTECTED). To check a finding or a bug,
+ * an agent may need to read files it must never change, like its own code
+ * in scripts/ or a workflow.
+ */
+export function createScopedReadTools(
+  workingDir: string
+): Pick<ToolSet, 'readFile' | 'listFiles' | 'fileExists' | 'getDiff'> {
+  const safePathOptions = { replaceProtected: READ_PROTECTED };
+  const files = createFileTools(workingDir, { safePathOptions });
+  const git = createGitTools(workingDir, { safePathOptions });
+  return { readFile: files.readFile, listFiles: files.listFiles, fileExists: files.fileExists, getDiff: git.getDiff };
 }
 
 /**

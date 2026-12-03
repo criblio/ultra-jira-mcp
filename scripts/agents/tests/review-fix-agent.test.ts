@@ -143,6 +143,19 @@ describe('Review fix agent tools', () => {
     expect(reply).toHaveBeenCalledTimes(1);
   });
 
+  it('lets the agent say a finding needs a maintainer, but not claim it fixed', async () => {
+    const { tools, reply } = setup();
+    await tools.push.execute!({}, opts);
+    const answer = (fixed: boolean) =>
+      tools.replyToFinding.execute!(
+        { finding: 1, verdict: 'cannot-verify', explanation: 'Needs the npm registry.', fixed },
+        opts
+      ) as Promise<{ success: boolean }>;
+    expect((await answer(true)).success).toBe(false);
+    expect((await answer(false)).success).toBe(true);
+    expect((reply.mock.calls[0][0] as { body: string }).body).toContain('**Could not verify; needs a maintainer.**');
+  });
+
   it('runs replies through the public-text checks', async () => {
     const { tools, reply } = setup();
     const r = (await tools.replyToFinding.execute!(
