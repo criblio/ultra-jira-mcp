@@ -9,23 +9,16 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "security": "tsx src/agents/security-agent.ts",
     "bug-fix": "tsx src/agents/bug-fix-agent.ts",
-    "pr-review": "tsx src/agents/pr-review-agent.ts"
+    "pr-review": "tsx src/agents/pr-review-agent.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.tests.json"
   },
   "dependencies": {
     "ai": "^6.0.317",
     "@ai-sdk/google": "^3.0.139",
-    "@ai-sdk/groq": "^3.0.79",
-    "@ai-sdk/deepseek": "^2.0.77",
-    "@ai-sdk/openai": "^3.0.134",
-    "@ai-sdk/openai-compatible": "^2.0.87",
     "@ai-sdk/anthropic": "^3.0.135",
-    "@ai-sdk/mistral": "^3.0.77",
-    "@ai-sdk/perplexity": "^3.1.8",
-    "@openrouter/ai-sdk-provider": "^2.9.0",
     "@octokit/rest": "^22.0.1",
-    "ultra-mcp-toolkit": "github:criblio/ultra-mcp-toolkit#fd075e2d66c7b98583a72fc507e1d2b82ae0fd25",
+    "ultra-mcp-toolkit": "^1.6.3",
     "zod": "^4.6.7",
     "dotenv": "^17.4.2"
   },

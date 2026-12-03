@@ -16,15 +16,35 @@ function getOctokit(): Octokit {
   return octokit;
 }
 
+/** Repositories live tests must never write to. */
+const PROTECTED_REPOS = new Set(['criblio/ultra-jira-mcp']);
+
 /**
- * Get test repository configuration
+ * The live tests' repository: TEST_REPO_OWNER/TEST_REPO_NAME only. No
+ * fallback to REPO_OWNER/REPO_NAME, which can point at this public repo.
  */
 export function getTestRepoConfig() {
-  const config = getTestConfig();
-  return {
-    owner: config.repoOwner,
-    repo: config.repoName,
-  };
+  const owner = process.env.TEST_REPO_OWNER;
+  const repo = process.env.TEST_REPO_NAME;
+  if (!owner || !repo) {
+    throw new Error('Live tests need TEST_REPO_OWNER and TEST_REPO_NAME');
+  }
+  return { owner, repo };
+}
+
+/**
+ * Fails unless the test repository resolves, after GitHub's rename and
+ * transfer redirects, to a repository other than this one. Call before any
+ * live test creates anything.
+ */
+export async function assertSafeTestRepo(): Promise<void> {
+  const { owner, repo } = getTestRepoConfig();
+  const { data } = await getOctokit().repos.get({ owner, repo });
+  if (PROTECTED_REPOS.has(data.full_name.toLowerCase())) {
+    throw new Error(
+      `TEST_REPO ${owner}/${repo} resolves to ${data.full_name}; live tests must use a separate test repository`
+    );
+  }
 }
 
 /**

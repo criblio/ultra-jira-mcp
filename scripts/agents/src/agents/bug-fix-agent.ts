@@ -42,6 +42,12 @@ export class BugFixAgent extends BaseAgent<BugFixAgentInput, BugFixAgentOutput> 
   readonly name = 'bug-fix-agent';
   readonly description = 'Reads bug issues, validates them, implements fixes, and creates PRs';
 
+  // A fix needs reading, then writing, then branch, stage, commit, push, PR
+  // and comment: about eight steps after the reading. A 15-step budget ran
+  // out right after the push on a five-file change, leaving a branch with
+  // no PR.
+  protected override maxSteps = 40;
+
   getTools(context: AgentContext): ToolSet {
     // No test, lint, type-check or install tools. Each runs repo code the
     // agent may have just written, inside a job that holds GITHUB_TOKEN and
@@ -201,6 +207,17 @@ the issue.`;
         }
       }
 
+      // A pushed branch with no PR means the run stopped partway (usually the
+      // step budget), not that the agent chose to skip the issue.
+      const pushed = toolCalls.some(
+        (c) => c.name === 'push' && (c.result as { success?: boolean } | undefined)?.success
+      );
+      const lastIssue = issuesProcessed[issuesProcessed.length - 1];
+      if (pushed && issuesFixed === 0 && lastIssue) {
+        lastIssue.status = 'failed';
+        lastIssue.reason = 'Pushed a branch but opened no PR';
+      }
+
       const issuesSkipped = issuesProcessed.filter((i) => i.status === 'skipped').length;
 
       const output: BugFixAgentOutput = {
@@ -339,6 +356,35 @@ export async function checkLabelApproval(opts: {
 }
 
 /**
+ * The label approves one run, so take it off before the agent works on the
+ * issue, whatever the outcome. Otherwise every scheduled run fixes the same
+ * issue again until its PR merges, opening a duplicate PR and comment each
+ * time. A maintainer re-applies the label to ask for another run. Returns
+ * false if the label couldn't be removed; the caller then skips the issue
+ * rather than risk repeat runs.
+ */
+export async function claimIssue(opts: {
+  octokit: Octokit;
+  owner: string;
+  repo: string;
+  issueNumber: number;
+  requiredLabel: string;
+}): Promise<boolean> {
+  const { octokit, owner, repo, issueNumber, requiredLabel } = opts;
+  try {
+    await octokit.issues.removeLabel({ owner, repo, issue_number: issueNumber, name: requiredLabel });
+    return true;
+  } catch (err) {
+    console.error(JSON.stringify({
+      level: 'error',
+      message: `Could not remove "${requiredLabel}" from issue #${issueNumber}; skipping it`,
+      error: err instanceof Error ? err.message : String(err),
+    }));
+    return false;
+  }
+}
+
+/**
  * Resolve the list of issues to process. Filters strictly by the required
  * label before passing anything to the LLM — this is the trust gate that
  * keeps drive-by reporters from triggering an agent run.
@@ -450,6 +496,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     let allSucceeded = true;
     const results: unknown[] = [];
     for (const issue of issues) {
+      const claimed = await claimIssue({
+        octokit,
+        owner: config.repoOwner,
+        repo: config.repoName,
+        issueNumber: issue.number,
+        requiredLabel,
+      });
+      if (!claimed) {
+        allSucceeded = false;
+        continue;
+      }
       const input: BugFixAgentInput = {
         issueNumber: issue.number,
         issueTitle: issue.title,
@@ -459,7 +516,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       };
       const result = await agent.execute(input, context);
       results.push(result);
-      if (!result.success) allSucceeded = false;
+      if (!result.success || result.data?.issuesProcessed.some((i) => i.status === 'failed')) {
+        allSucceeded = false;
+      }
     }
 
     console.log(JSON.stringify(results, null, 2));

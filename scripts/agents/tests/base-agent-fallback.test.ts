@@ -11,7 +11,7 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/model.js', () => {
-  const names = ['cribl-streamai', 'github-models'];
+  const names = ['cribl-streamai', 'google-gemini'];
   const router = {
     getProviderCount: () => fake.models.length,
     hasMoreProviders: () => fake.models.length > 1,
@@ -39,10 +39,10 @@ function answers(text: string) {
   });
 }
 
-function fails() {
+function fails(message = '502 Bad Gateway') {
   return new MockLanguageModelV3({
     doGenerate: async () => {
-      throw new Error('502 Bad Gateway');
+      throw new Error(message);
     },
   });
 }
@@ -91,7 +91,7 @@ class TestAgent extends BaseAgent<void, string> {
   }
 }
 
-describe('BaseAgent fallback from the StreamAI gateway', () => {
+describe('BaseAgent provider fallback', () => {
   beforeEach(() => {
     fake.index = 0;
     touched = 0;
@@ -105,6 +105,14 @@ describe('BaseAgent fallback from the StreamAI gateway', () => {
 
     expect(result.text).toBe('from fallback');
     expect(result.toolCalls).toEqual([]);
+  });
+
+  it('switches on any provider error, such as a retired model, not only rate limits', async () => {
+    fake.models = [fails('Not Found: model gemini-2.0-flash-exp is not found'), answers('from fallback')];
+
+    const result = await new TestAgent(fake.models[0] as LanguageModel).run();
+
+    expect(result.text).toBe('from fallback');
   });
 
   it('does not restart the run once a tool has run, so side effects are not repeated', async () => {

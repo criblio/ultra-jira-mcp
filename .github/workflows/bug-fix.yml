@@ -12,7 +12,10 @@ name: Bug Fix Agent
 #      only if someone with write access applied it and neither the body nor
 #      the title changed afterwards (selectIssues in bug-fix-agent.ts). The
 #      label approves the text it was applied to, so a reporter can't wait
-#      for it and then edit in an injection.
+#      for it and then edit in an injection. It also approves one run: the
+#      agent removes it before working on the issue, so the schedule doesn't
+#      redo the issue (and open a duplicate PR) every day. Re-apply it to ask
+#      for another run.
 #   2. The agent never runs on a `push` event (removed). It runs on a daily
 #      cron and on manual `workflow_dispatch`.
 #   3. `workflow_dispatch` checks the invoking actor's repo permission level
@@ -46,7 +49,6 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
-  models: read
 
 jobs:
   process-bugs:
@@ -107,21 +109,11 @@ jobs:
           # Always create PRs (never push directly), and never auto-merge.
           CREATE_PR: 'true'
           AUTO_MERGE: 'false'
-          # Cribl StreamAI gateway (staging org) — tried first; any failure falls
-          # through to the providers below.
+          # Model providers: the Cribl StreamAI gateway (staging org) first; any
+          # failure before a tool runs falls through to Gemini.
           CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
           CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
-          # AI Provider API Keys — router uses the first available.
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
-          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          USE_GITHUB_MODELS: ${{ vars.USE_GITHUB_MODELS || 'true' }}
-          GITHUB_MODELS_MODEL: ${{ vars.GITHUB_MODELS_MODEL || 'openai/gpt-4o' }}
 
       - name: Post summary
         if: always()
