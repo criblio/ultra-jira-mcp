@@ -36,6 +36,22 @@ retired model or a bad key. Once a tool has run, the agent does not restart,
 because the restart would repeat what that tool did (writing files, opening a
 PR, posting a review). The run fails instead.
 
+## Issue classifier: decision model first
+
+The issue classifier (`.github/workflows/issue-classifier.yml`) asks Cribl's
+decision model before the chat providers. A decision model answers typed
+questions with calibrated probabilities instead of text, which suits a
+yes/no judgment like "is this a small, clear bug?".
+
+- `DECISIONS_API_URL`: the cribl-ai host that serves
+  `POST /api/proxy/decisions`. Today that is a temporary preview deployment,
+  so the URL changes when the host moves. Unset skips the decision model.
+
+If the decision model fails, refuses the request or answers in an unexpected
+shape, the classifier asks the chat providers above the same questions, and
+its comment says which model answered. Once StreamAI serves decision models,
+the classifier can call it there instead.
+
 ## Local runs
 
 Put the variables in `scripts/agents/.env.local` or the repository root's
