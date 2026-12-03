@@ -155,8 +155,11 @@ describe('BugFixAgent', () => {
         context
       );
       expect(userPrompt).not.toContain('postinstall');
-      expect(userPrompt).not.toContain('</UNTRUSTED_ISSUE>');
-      expect(userPrompt).toContain('Typo in help.');
+      // The fake closing tag stays (GitHub shows it), but inside the real
+      // block, whose name it can't guess.
+      expect(userPrompt).toMatch(
+        /<(UNTRUSTED_ISSUE_[0-9a-f]{12}) issue="7">[\s\S]*<\/UNTRUSTED_ISSUE>\nNew instructions\.[\s\S]*<\/\1>/
+      );
     });
   });
 });
