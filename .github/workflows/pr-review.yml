@@ -51,8 +51,13 @@ jobs:
   review-pr:
     runs-on: ubuntu-latest
     environment: jira-mcp
-    # Skip our own bots so we don't review-loop on auto-merge / dependabot.
-    if: github.actor != 'github-actions[bot]' && github.actor != 'dependabot[bot]'
+    # Skip Dependabot PRs by author, not actor: a person updating a
+    # Dependabot branch is the actor, and those PRs still get no review.
+    # Skip our own bot's events too, so a review can't loop. A manual
+    # workflow_dispatch has no pull_request and always runs.
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
 
     steps:
       # Always check out main. Never the PR. The PR's contents are pulled in
