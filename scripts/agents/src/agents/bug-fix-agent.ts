@@ -327,7 +327,6 @@ function truncate(s: string, max: number): string {
   return s.slice(0, max) + `\n... [truncated; original length ${s.length}]`;
 }
 
-
 interface LabelTimeline {
   repository: {
     issue: {

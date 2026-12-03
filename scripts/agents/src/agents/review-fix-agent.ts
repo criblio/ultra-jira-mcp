@@ -325,7 +325,6 @@ export function ineligibility(pr: PullRequestState): string | null {
   return null;
 }
 
-
 /** Why the label doesn't authorize a run, or null if it does. */
 export async function labelProblem(pr: PullRequestState, isWriter: (login: string) => Promise<boolean>): Promise<string | null> {
   const events = pr.timelineItems.nodes.filter(
