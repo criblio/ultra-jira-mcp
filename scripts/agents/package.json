@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "tsx": "^4.22.3",
     "vitest": "^5.1.2"
   },
