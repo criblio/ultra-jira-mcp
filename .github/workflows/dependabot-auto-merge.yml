@@ -45,6 +45,11 @@ permissions:
 jobs:
   test-and-merge:
     runs-on: ubuntu-latest
+    # gh needs the repository named: the refusal steps run before the
+    # checkout, where it can't read it from .git, and their comments
+    # explaining the refusal failed to post.
+    env:
+      GH_REPO: ${{ github.repository }}
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.user.login == 'dependabot[bot]' &&
