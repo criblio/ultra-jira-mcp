@@ -72,11 +72,17 @@ jobs:
   review-pr:
     runs-on: ubuntu-latest
     environment: jira-mcp
+    outputs:
+      pr_number: ${{ steps.pr-number.outputs.pr_number }}
+      state: ${{ steps.pr-state.outputs.state }}
     # Skip Dependabot PRs by author, not actor: a person updating a
     # Dependabot branch is the actor, and those PRs still get no review.
     # Skip our own bot's PR events too, so a review can't loop. A
-    # workflow_dispatch always runs, including the bug fix agent's: this
-    # workflow dispatches nothing, so that can't loop.
+    # workflow_dispatch always runs, including those from the bug fix and
+    # review fix agents. The review fix cycle (this review, start-follow-up,
+    # review-fix.yml, its push, this review again) ends because the review
+    # fix agent removes the auto-fix-review label before it runs, so the
+    # next start-follow-up finds no label.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.actor != 'github-actions[bot]' &&
@@ -186,3 +192,25 @@ jobs:
               echo "- Suggest Tests: $SUGGEST_TESTS"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # A PR a maintainer labelled auto-fix-review gets its findings followed up
+  # once this review is posted. A separate job, so the review job's token
+  # never holds actions: write. No model keys here.
+  start-follow-up:
+    needs: review-pr
+    if: ${{ !cancelled() && needs.review-pr.result == 'success' && needs.review-pr.outputs.state == 'OPEN' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Start the review fix agent if the PR asks for it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.review-pr.outputs.pr_number }}
+        run: |
+          if gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name' | grep -qx 'auto-fix-review'; then
+            echo "Starting the review fix agent on #$PR_NUMBER"
+            gh workflow run review-fix.yml -f pr_number="$PR_NUMBER"
+          fi

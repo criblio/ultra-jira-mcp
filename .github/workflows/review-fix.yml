@@ -1,0 +1,175 @@
+name: Review Fix Agent
+
+# Follows up on review findings on a PR: checks each open finding against
+# the code, replies with a verdict (valid blocker, valid but not blocking,
+# or not valid), and fixes the real blockers with a commit on the PR's own
+# branch. A maintainer opts a PR in with the auto-fix-review label.
+#
+# SECURITY MODEL
+# --------------
+# This job holds GITHUB_TOKEN (contents: write) and the model keys, and the
+# findings it reads may quote code written to steer a model. Controls:
+#   1. It runs only on a PR whose auto-fix-review label was applied by
+#      someone with write access, and only on a same-repository branch: no
+#      forks, no Dependabot branches. The label buys one run; the agent
+#      removes it before starting.
+#   2. Only findings from the PR review agent or from writers count, and
+#      only open threads on the current code.
+#   3. The agent writes and stages only under src/ and tests/, never through
+#      a symlink, pushes only the PR's branch, never forced, and replies
+#      only to the findings it was given. See
+#      scripts/agents/src/agents/review-fix-agent.ts.
+#   4. Nothing from the PR runs here. Its branch is checked out as data
+#      beside main's agent code, whose dependencies install without install
+#      scripts. The start-ci job runs CI, which has no secrets, on the push.
+#   5. Main's branch protection still requires green CI and a human
+#      approval, and the push dismisses earlier approvals.
+#
+# Triggers: the label (pull_request_target runs main's copy of this file),
+# and a dispatch from the PR review agent when it posts a review on a PR
+# that carries the label. With the label on but no findings yet, the run
+# keeps the label and waits for that review.
+
+on:
+  pull_request_target:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number (must carry the auto-fix-review label)'
+        type: number
+        required: true
+
+permissions:
+  contents: read
+
+# One follow-up per PR at a time, and never cancel one partway: it may have
+# pushed without replying yet.
+concurrency:
+  group: review-fix-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  follow-up:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'auto-fix-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: jira-mcp
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      pushed: ${{ steps.agent.outputs.pushed }}
+      head_ref: ${{ steps.pr.outputs.head_ref }}
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+
+    steps:
+      # A person dispatching must have write access. Our own workflows
+      # dispatch as github-actions[bot]; the label check below gates those.
+      - name: Verify dispatcher
+        if: github.event_name == 'workflow_dispatch' && github.actor != 'github-actions[bot]'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              username: context.actor,
+            });
+            if (!['admin', 'maintain', 'write'].includes(perm.permission)) {
+              core.setFailed(`Actor ${context.actor} has permission '${perm.permission}', not authorized to dispatch this workflow.`);
+            }
+
+      - name: Resolve the PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_PR: ${{ inputs.pr_number }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          pr="${INPUT_PR:-$EVENT_PR}"
+          if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
+            echo "::error::PR number '$pr' is not a number."
+            exit 1
+          fi
+          read -r cross head_ref < <(gh pr view "$pr" --json isCrossRepository,headRefName --jq '"\(.isCrossRepository) \(.headRefName)"')
+          echo "pr_number=$pr" >> "$GITHUB_OUTPUT"
+          if [ "$cross" = "true" ]; then
+            echo "::notice::#$pr comes from a fork; the agent can't push there."
+            exit 0
+          fi
+          echo "head_ref=$head_ref" >> "$GITHUB_OUTPUT"
+
+      - name: Check out main's agent code
+        if: steps.pr.outputs.head_ref != ''
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: agent
+          persist-credentials: false
+
+      # Data the agent reads and edits, never runs. The token stays in its
+      # .git/config for the push; the agent's tools can't read .git.
+      - name: Check out the PR branch
+        if: steps.pr.outputs.head_ref != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.head_ref }}
+          path: pr
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        if: steps.pr.outputs.head_ref != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: agent/scripts/agents/package-lock.json
+
+      - name: Install agent dependencies (from main)
+        if: steps.pr.outputs.head_ref != ''
+        working-directory: agent/scripts/agents
+        run: npm ci --ignore-scripts
+
+      - name: Configure Git
+        if: steps.pr.outputs.head_ref != ''
+        working-directory: pr
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Run Review Fix Agent
+        if: steps.pr.outputs.head_ref != ''
+        id: agent
+        run: agent/scripts/agents/node_modules/.bin/tsx agent/scripts/agents/src/agents/review-fix-agent.ts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
+          WORKING_DIR: ${{ github.workspace }}/pr
+          CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
+          CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+
+  # GitHub runs no workflows for a push made with GITHUB_TOKEN, so start CI,
+  # which main requires, and a fresh review of the new code. The label is
+  # gone by now, so that review doesn't start another follow-up. No model
+  # keys here, and no PR code runs.
+  start-ci:
+    needs: follow-up
+    if: ${{ !cancelled() && needs.follow-up.outputs.pushed == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start CI and review on the pushed branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_REF: ${{ needs.follow-up.outputs.head_ref }}
+          PR_NUMBER: ${{ needs.follow-up.outputs.pr_number }}
+        run: |
+          gh workflow run ci.yml --ref "$HEAD_REF"
+          gh workflow run pr-review.yml -f pr_number="$PR_NUMBER"
