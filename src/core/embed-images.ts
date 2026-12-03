@@ -28,6 +28,7 @@ import {
   type MediaIdTransport,
   type UploadTransport,
 } from "./attachments.js";
+import { assertServerReadablePath, type FileAccess } from "./file-access.js";
 import { ATTACHMENT_URL_SCHEME } from "./markdown-to-adf.js";
 
 // Matches a markdown image: `![alt](url)` or `![alt](url "title")`.
@@ -56,6 +57,9 @@ export interface EmbedImagesOptions {
   // network round-trips can be exercised offline. Production omits them.
   uploadTransport?: UploadTransport;
   mediaIdTransport?: MediaIdTransport;
+  // "remote" on a shared HTTP server: local image paths are refused
+  // rather than read from the server's disk. Defaults to "local".
+  fileAccess?: FileAccess;
 }
 
 // Replace local-file image hrefs in `markdown` with `attachment:<id>`
@@ -76,6 +80,7 @@ export async function embedLocalImages(
     if (isLocalImageHref(href)) localPaths.add(href.trim());
   }
   if (localPaths.size === 0) return markdown;
+  for (const p of localPaths) assertServerReadablePath(p, opts.fileAccess);
 
   const url = await opts.client.attachmentUploadUrl(opts.issueKey);
   const authorizationHeader = opts.client.getAuthorizationHeader();
@@ -167,6 +172,7 @@ export async function embedImagesForAction(
   args: Record<string, unknown>,
   client: JiraClient,
   transports?: { uploadTransport?: UploadTransport; mediaIdTransport?: MediaIdTransport },
+  fileAccess: FileAccess = "local",
 ): Promise<Record<string, unknown>> {
   const locations = EMBED_LOCATIONS[`${toolName}:${action}`];
   if (!locations) return args;
@@ -187,6 +193,7 @@ export async function embedImagesForAction(
       client,
       uploadTransport: transports?.uploadTransport,
       mediaIdTransport: transports?.mediaIdTransport,
+      fileAccess,
     });
     if (rewritten === value) continue;
     if (!cloned) {

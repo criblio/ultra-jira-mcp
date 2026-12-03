@@ -13,6 +13,7 @@
 import type { JiraClient } from "../../auth/jira-client.js";
 import type { ToolFilterConfig } from "../../config.js";
 import { operations } from "../../core/operations.js";
+import type { FileAccess } from "../../core/file-access.js";
 import {
   buildInputSchema,
   dispatchTool,
@@ -138,11 +139,14 @@ export function isV2Tool(name: string): boolean {
   return toolByName.has(name);
 }
 
+// `fileAccess` says whether a local path in the args can be read on
+// this server. Shared HTTP passes "remote", which refuses local paths.
 export async function handleV2Tool(
   client: JiraClient,
   name: string,
   args: Record<string, unknown>,
   disabledActions?: readonly string[],
+  fileAccess: FileAccess = "local",
 ): Promise<unknown> {
   const tool = toolByName.get(name);
   if (!tool) {
@@ -154,7 +158,7 @@ export async function handleV2Tool(
   // safety knob still gates uploads.
   if (name === "jira_attachment" && args.action === "add") {
     assertOperationEnabled("attachment.add", disabledActions);
-    return handleAttachmentAdd(client, args);
+    return handleAttachmentAdd(client, args, fileAccess);
   }
   // Pre-pass: on issue.update / comment.{add,update}, upload any local
   // images referenced in the markdown body and rewrite them to
@@ -162,7 +166,7 @@ export async function handleV2Tool(
   // A no-op (returns the same args) for every other action and for
   // bodies with no local images.
   const action = typeof args.action === "string" ? args.action : "";
-  const withImages = await embedImagesForAction(name, action, args, client);
+  const withImages = await embedImagesForAction(name, action, args, client, undefined, fileAccess);
   return dispatchTool(tool, operations, client, withImages, disabledActions);
 }
 

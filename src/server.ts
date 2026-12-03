@@ -33,6 +33,7 @@ import {
   jiraCodeApiToolDefinition,
   type CodeApiToolContext,
 } from "./codeapi/tool.js";
+import type { FileAccess } from "./core/file-access.js";
 import { resourceDefinitions, resourceTemplates, handleResource } from "./resources/index.js";
 import { getV2Tools, handleV2Tool, toolByName } from "./tools/v2/index.js";
 import { operations } from "./core/operations.js";
@@ -58,6 +59,9 @@ export interface JiraServerOptions {
   // Operations that ask the user first (JIRA_CONFIRM_ACTIONS), and in
   // code-api mode the token store the bridge checks.
   confirm?: { actions: readonly string[]; tokens?: ConfirmTokens };
+  // "remote" on a shared HTTP server, where local file paths can't be
+  // read. Defaults to "local" (stdio).
+  fileAccess?: FileAccess;
 }
 
 export function createJiraServer(opts: JiraServerOptions): McpServer {
@@ -100,7 +104,7 @@ export function createJiraServer(opts: JiraServerOptions): McpServer {
             if (gate.kind === "stop") return { content: [{ type: "text" as const, text: gate.message }], isError: true };
           }
           try {
-            return textResponse(await handleV2Tool(getClient(), tool.name, args, disabledActions));
+            return textResponse(await handleV2Tool(getClient(), tool.name, args, disabledActions, opts.fileAccess));
           } catch (error) {
             return errorResponse(error);
           }

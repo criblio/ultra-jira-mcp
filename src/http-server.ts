@@ -58,6 +58,8 @@ export async function startJiraHttpServer(
         disabledActions,
         skills,
         confirm: { actions: base.toolFilter.confirmActions ?? [] },
+        // The server is shared, so a client's local path isn't readable here.
+        fileAccess: "remote",
       });
     },
     banner: `Jira MCP server running on streamable HTTP (mode=classic, tools=${tools.length})`,
