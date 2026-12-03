@@ -183,3 +183,37 @@ describe('SafetyChecker.checkToolCall', () => {
     expect(r.safe).toBe(true);
   });
 });
+
+// The review fix agent's first live run read nothing: every finding was in
+// scripts/agents, and the write list blocked reads there too.
+describe('SafetyChecker.checkToolCall: reads versus writes', () => {
+  const c = new SafetyChecker();
+
+  it.each([
+    ['readFile', { filePath: 'scripts/agents/src/tools/scoped-tools.ts' }],
+    ['readFile', { filePath: '.github/workflows/ci.yml' }],
+    ['readFile', { filePath: 'scripts/agents/package-lock.json' }],
+    ['listFiles', { dirPath: 'scripts/agents' }],
+    ['fileExists', { filePath: 'scripts/agents/package.json' }],
+    ['getDiff', { file: 'scripts/agents/src/index.ts' }],
+  ])('lets %s read %o', async (tool, args) => {
+    expect((await c.checkToolCall(tool, args)).safe).toBe(true);
+  });
+
+  it.each([
+    ['readFile', { filePath: '.env.local' }],
+    ['readFile', { filePath: '.git/config' }],
+    ['readFile', { filePath: 'config/credentials.json' }],
+    ['listFiles', { dirPath: '.git' }],
+  ])('still refuses %s on secrets and .git: %o', async (tool, args) => {
+    expect((await c.checkToolCall(tool, args)).safe).toBe(false);
+  });
+
+  it.each([
+    ['writeFile', { filePath: 'scripts/agents/src/x.ts' }],
+    ['writeFile', { filePath: '.github/workflows/ci.yml' }],
+    ['stageFiles', { files: ['scripts/agents/package.json'] }],
+  ])('still refuses %s on what only reads may touch: %o', async (tool, args) => {
+    expect((await c.checkToolCall(tool, args)).safe).toBe(false);
+  });
+});

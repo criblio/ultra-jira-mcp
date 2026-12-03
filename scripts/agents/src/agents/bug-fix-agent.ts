@@ -12,10 +12,9 @@ import {
   PullRequestInfo,
   IssueProcessResult,
 } from './types.js';
-import { createFileTools } from '../tools/file-tools.js';
 import { createGitTools } from '../tools/git-tools.js';
 import { createGitHubTools } from '../tools/github-tools.js';
-import { createScopedWriteTools, WRITABLE_DIRS } from '../tools/scoped-tools.js';
+import { createScopedReadTools, createScopedWriteTools, WRITABLE_DIRS } from '../tools/scoped-tools.js';
 import { getConfig } from '../config.js';
 import { untrustedTag, visibleIssueText, visibleTitle } from '../validation/untrusted-text.js';
 
@@ -84,19 +83,16 @@ export class BugFixAgent extends BaseAgent<BugFixAgentInput, BugFixAgentOutput> 
     const issueNumber = context.issueNumber;
     if (!issueNumber) throw new Error('Bug fix requires context.issueNumber');
     const branch = branchFor(context);
-    const files = createFileTools(context.workingDir);
     const git = createGitTools(context.workingDir);
     const github = createGitHubTools(context.repoOwner, context.repoName);
     const scoped = createScopedWriteTools(context.workingDir);
+    const reads = createScopedReadTools(context.workingDir);
 
     return {
-      readFile: files.readFile,
-      listFiles: files.listFiles,
-      fileExists: files.fileExists,
+      ...reads,
       writeFile: scoped.writeFile,
       getCurrentBranch: git.getCurrentBranch,
       getStatus: git.getStatus,
-      getDiff: git.getDiff,
       createBranch: tool({
         description: `Create branch ${branch} from ${BASE_BRANCH} and check it out. Call it once, before you commit.`,
         inputSchema: z.object({}),

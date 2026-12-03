@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PROTECTED_PATH_PATTERNS,
   SafetyChecker as ToolkitSafetyChecker,
   type SafetyCheckResult as ToolkitSafetyCheckResult,
   type SafetyCheckerOptions,
@@ -21,11 +22,30 @@ import { AgentContext, ProposedChange } from '../agents/types.js';
  */
 export type SafetyCheckResult = ToolkitSafetyCheckResult;
 
+// The toolkit's protected paths guard writes: an agent mustn't edit
+// workflows, its own code (scripts/) or lockfiles. Reading them is harmless,
+// since they are in the public repo, and an agent checking a finding in
+// scripts/agents needs to. So reads drop those and keep the rest: secrets,
+// keys and .git, which holds the push token.
+const WRITE_ONLY_PROTECTED = new Set(
+  [/^\.github$/i, /^package-lock\.json$/i, /^npm-shrinkwrap\.json$/i, /^yarn\.lock$/i, /^pnpm-lock\.yaml$/i, /^bun\.lockb$/i, /^scripts$/i].map(
+    (r) => r.source
+  )
+);
+export const READ_PROTECTED: readonly RegExp[] = DEFAULT_PROTECTED_PATH_PATTERNS.filter(
+  (p) => !WRITE_ONLY_PROTECTED.has(p.source)
+);
+
+/** Tools that only read, checked against READ_PROTECTED instead of the full list. */
+export const READ_TOOLS: ReadonlySet<string> = new Set(['readFile', 'listFiles', 'fileExists', 'getDiff']);
+
 export class SafetyChecker {
   private readonly inner: ToolkitSafetyChecker;
+  private readonly reads: ToolkitSafetyChecker;
 
   constructor(options: SafetyCheckerOptions = {}) {
     this.inner = new ToolkitSafetyChecker(options);
+    this.reads = new ToolkitSafetyChecker({ ...options, replaceProtected: READ_PROTECTED });
   }
 
   /** Check if a tool call is safe to execute. Context is unused by the toolkit but kept for call-site compatibility. */
@@ -34,7 +54,7 @@ export class SafetyChecker {
     args: Record<string, unknown>,
     _context?: AgentContext,
   ): Promise<SafetyCheckResult> {
-    return this.inner.checkToolCall(toolName, args);
+    return (READ_TOOLS.has(toolName) ? this.reads : this.inner).checkToolCall(toolName, args);
   }
 
   /** Check if a proposed change is safe to apply. Translates the local ProposedChange shape into the toolkit's. */

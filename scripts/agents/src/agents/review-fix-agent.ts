@@ -8,9 +8,8 @@ import { BaseAgent } from './base-agent.js';
 import { claimIssue } from './bug-fix-agent.js';
 import type { AgentContext, AgentResult } from './types.js';
 import { getConfig } from '../config.js';
-import { createFileTools } from '../tools/file-tools.js';
 import { createGitTools } from '../tools/git-tools.js';
-import { createScopedWriteTools, WRITABLE_DIRS } from '../tools/scoped-tools.js';
+import { createScopedReadTools, createScopedWriteTools, WRITABLE_DIRS } from '../tools/scoped-tools.js';
 import { untrustedTag, visibleIssueText } from '../validation/untrusted-text.js';
 
 /**
@@ -39,13 +38,15 @@ export const REPLY_MARKER = '<!-- jira-mcp-review-fix -->';
 export const MAX_FINDINGS = 20;
 const MAX_COMMENT_CHARS = 4_000;
 
-export const VERDICTS = ['valid-blocker', 'valid-not-blocking', 'not-valid'] as const;
+export const VERDICTS = ['valid-blocker', 'valid-not-blocking', 'not-valid', 'cannot-verify'] as const;
 export type Verdict = (typeof VERDICTS)[number];
 const VERDICT_TEXT: Record<Verdict, string> = {
   'valid-blocker': 'Valid blocker.',
   'valid-not-blocking': 'Valid, not a blocker.',
   'not-valid': 'Not valid.',
+  'cannot-verify': 'Could not verify; needs a maintainer.',
 };
+const FIXABLE: ReadonlySet<Verdict> = new Set(['valid-blocker', 'valid-not-blocking']);
 
 export interface Finding {
   /** The thread's first comment, which replies attach to. */
@@ -91,8 +92,8 @@ export class ReviewFixAgent extends BaseAgent<ReviewFixInput, ReviewFixOutput> {
       throw new Error('Review fix requires context.prNumber, context.branch and metadata.findings');
     }
     const octokit = this.octokitOverride ?? new Octokit({ auth: getConfig().githubToken });
-    const files = createFileTools(context.workingDir);
     const git = createGitTools(context.workingDir);
+    const reads = createScopedReadTools(context.workingDir);
     const scoped = createScopedWriteTools(context.workingDir);
     // Pinned: replies only to these findings, once each; "fixed" only
     // after this run has pushed.
@@ -100,11 +101,8 @@ export class ReviewFixAgent extends BaseAgent<ReviewFixInput, ReviewFixOutput> {
     let pushed = false;
 
     return {
-      readFile: files.readFile,
-      listFiles: files.listFiles,
-      fileExists: files.fileExists,
+      ...reads,
       getStatus: git.getStatus,
-      getDiff: git.getDiff,
       writeFile: scoped.writeFile,
       stageFiles: scoped.stageFiles,
       commit: git.commit,
@@ -130,7 +128,7 @@ export class ReviewFixAgent extends BaseAgent<ReviewFixInput, ReviewFixOutput> {
           if (!target) return { success: false, error: `There is no finding ${finding}` };
           if (replied.has(finding)) return { success: false, error: `Finding ${finding} already has a reply` };
           if (fixed && !pushed) return { success: false, error: 'Push the fix before replying that it is fixed' };
-          if (fixed && verdict === 'not-valid') return { success: false, error: 'A finding that is not valid cannot be fixed' };
+          if (fixed && !FIXABLE.has(verdict)) return { success: false, error: `A finding marked ${verdict} cannot be fixed` };
           const check = this.safetyChecker.checkPRMetadata({ body: explanation });
           if (!check.safe) return { success: false, error: `Reply rejected: ${check.reason}` };
           const body = [REPLY_MARKER, `**${VERDICT_TEXT[verdict]}**${fixed ? ' Fixed in the latest commit.' : ''}`, '', explanation].join('\n');
@@ -162,9 +160,12 @@ For each finding:
    - valid-blocker: the claim is true, and it is a bug, a security hole or a broken contract in this PR's changes that should stop the merge.
    - valid-not-blocking: the claim is true, but minor, already present before this PR, or a matter of style.
    - not-valid: the claim is false or does not apply. Say what in the code shows that.
+   - cannot-verify: you could not check it with the tools you have, for example because it needs the network, the npm registry, or running code. Say what a maintainer should check. Use it only after trying.
 3. Fix each valid blocker you can fix within ${WRITABLE_DIRS.join(' or ')}: a minimal change, plus a test that would fail without it. Do not change anything for the other verdicts. If a fix needs files elsewhere, do not attempt it; say so in the reply so a maintainer can.
 
-Then, if you changed anything: stage the files, make one commit, and push. Only after that, reply to every finding exactly once with replyToFinding, setting fixed to true only for findings your pushed commit fixes. If you changed nothing, just reply.
+You can read any file in the repository except secrets and .git, including files you may not change, such as scripts/ and .github/.
+
+Then, if you changed anything: stage the files, make one commit, and push. Only after that, reply to every finding exactly once with replyToFinding, setting fixed to true only for findings your pushed commit fixes. If you changed nothing, just reply. Every finding gets a reply, even one you could not verify.
 
 You cannot run tests, the type checker or the linter. CI runs them on what you push, and a maintainer reviews it. Read the surrounding code and existing tests carefully instead.
 
@@ -210,6 +211,12 @@ Check each finding, fix the valid blockers you can, push, then reply to every fi
         metadata: { ...context.metadata, findings: input.findings },
       });
       const ok = (c: { result: unknown }) => (c.result as { success?: boolean } | undefined)?.success === true;
+      // Names and errors only: arguments and results hold file contents.
+      this.log('info', 'Tool calls', toolCalls.map((c) => ({
+        tool: c.name,
+        ok: ok(c),
+        ...(ok(c) ? {} : { error: String((c.result as { error?: unknown } | undefined)?.error ?? 'no result').slice(0, 300) }),
+      })));
       const verdicts = toolCalls
         .filter((c) => c.name === 'replyToFinding' && ok(c))
         .map((c) => {
