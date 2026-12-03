@@ -19,7 +19,7 @@
     "@ai-sdk/google": "^3.0.139",
     "@octokit/rest": "^22.0.1",
     "ai": "^6.0.317",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-gfm": "^3.1.0",
     "micromark-extension-gfm": "^3.0.0",
