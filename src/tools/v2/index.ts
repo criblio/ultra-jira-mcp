@@ -13,6 +13,7 @@
 import type { JiraClient } from "../../auth/jira-client.js";
 import type { ToolFilterConfig } from "../../config.js";
 import { operations } from "../../core/operations.js";
+import type { LocalFileOptions } from "../../core/local-files.js";
 import {
   buildInputSchema,
   dispatchTool,
@@ -143,6 +144,7 @@ export async function handleV2Tool(
   name: string,
   args: Record<string, unknown>,
   disabledActions?: readonly string[],
+  callOpts: LocalFileOptions = {},
 ): Promise<unknown> {
   const tool = toolByName.get(name);
   if (!tool) {
@@ -154,7 +156,7 @@ export async function handleV2Tool(
   // safety knob still gates uploads.
   if (name === "jira_attachment" && args.action === "add") {
     assertOperationEnabled("attachment.add", disabledActions);
-    return handleAttachmentAdd(client, args);
+    return handleAttachmentAdd(client, args, callOpts);
   }
   // Pre-pass: on issue.update / comment.{add,update}, upload any local
   // images referenced in the markdown body and rewrite them to
@@ -162,7 +164,7 @@ export async function handleV2Tool(
   // A no-op (returns the same args) for every other action and for
   // bodies with no local images.
   const action = typeof args.action === "string" ? args.action : "";
-  const withImages = await embedImagesForAction(name, action, args, client);
+  const withImages = await embedImagesForAction(name, action, args, client, callOpts);
   return dispatchTool(tool, operations, client, withImages, disabledActions);
 }
 

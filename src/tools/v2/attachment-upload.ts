@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import type { JiraClient } from "../../auth/jira-client.js";
 import { uploadAttachment } from "../../core/attachments.js";
+import { assertLocalFilesAllowed, type LocalFileOptions } from "../../core/local-files.js";
 import { jiraSandbox } from "../../core/sandbox.js";
 import { attachmentSummary, type AttachmentSummary } from "../../core/trim.js";
 import type { JiraAttachment } from "../../types/jira.js";
@@ -61,8 +62,12 @@ function parseArgs(raw: Record<string, unknown>): {
 export async function handleAttachmentAdd(
   client: JiraClient,
   rawArgs: Record<string, unknown>,
+  opts: LocalFileOptions = {},
 ): Promise<SandboxResult<AttachmentSummary[]>> {
   const { issueIdOrKey, filePaths } = parseArgs(rawArgs);
+  // Refuse before any network call: in shared HTTP mode the paths
+  // name files on the client's machine, which this server can't read.
+  assertLocalFilesAllowed(opts.localFiles, "jira_attachment.add");
 
   const url = await client.attachmentUploadUrl(issueIdOrKey);
   const authorizationHeader = client.getAuthorizationHeader();

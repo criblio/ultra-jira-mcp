@@ -4,6 +4,9 @@
 // and gets its own `JiraClient`, so the shared process needs no
 // credentials of its own. Classic tool mode only: code-api hands the
 // agent a per-process bridge socket, which a shared server cannot offer.
+//
+// Local file paths are refused here (`localFiles: false`): the agent's
+// files live on the client's machine, not on this server's disk.
 
 import type { IncomingHttpHeaders } from "node:http";
 import {
@@ -58,6 +61,7 @@ export async function startJiraHttpServer(
         disabledActions,
         skills,
         confirm: { actions: base.toolFilter.confirmActions ?? [] },
+        localFiles: false,
       });
     },
     banner: `Jira MCP server running on streamable HTTP (mode=classic, tools=${tools.length})`,
