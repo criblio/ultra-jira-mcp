@@ -28,6 +28,7 @@ import {
   type MediaIdTransport,
   type UploadTransport,
 } from "./attachments.js";
+import { resolveLocalReadPath } from "./file-roots.js";
 import { ATTACHMENT_URL_SCHEME } from "./markdown-to-adf.js";
 
 // Matches a markdown image: `![alt](url)` or `![alt](url "title")`.
@@ -56,6 +57,9 @@ export interface EmbedImagesOptions {
   // network round-trips can be exercised offline. Production omits them.
   uploadTransport?: UploadTransport;
   mediaIdTransport?: MediaIdTransport;
+  // Directories local images may be read from (HTTP mode). Undefined
+  // reads any local path, as stdio does.
+  fileRoots?: readonly string[];
 }
 
 // Replace local-file image hrefs in `markdown` with `attachment:<id>`
@@ -77,18 +81,26 @@ export async function embedLocalImages(
   }
   if (localPaths.size === 0) return markdown;
 
+  // Check every local path before the first Jira call, so a refused image
+  // (HTTP mode) fails the whole update without leaving uploads behind.
+  // Relative paths resolve against cwd so the upload reads the intended file.
+  const toUpload: Array<{ p: string; name: string; readPath: string }> = [];
+  for (const p of localPaths) {
+    const resolved = path.resolve(p);
+    const readPath = await resolveLocalReadPath(resolved, opts.fileRoots);
+    toUpload.push({ p, name: path.basename(resolved), readPath });
+  }
+
   const url = await opts.client.attachmentUploadUrl(opts.issueKey);
   const authorizationHeader = opts.client.getAuthorizationHeader();
 
   // path → Media Services UUID. Each local image is uploaded, then its
   // media UUID is resolved from the attachment content redirect — the
-  // ADF media node needs the UUID, not the REST attachment id. Relative
-  // paths resolve against cwd so the upload reads the intended file.
+  // ADF media node needs the UUID, not the REST attachment id.
   const idByPath = new Map<string, string>();
-  for (const p of localPaths) {
-    const resolved = path.resolve(p);
+  for (const { p, name, readPath } of toUpload) {
     const uploaded = await uploadAttachment(
-      { filePath: resolved },
+      { filePath: readPath, filename: name },
       { url, authorizationHeader, transport: opts.uploadTransport },
     );
     const contentUrl = uploaded[0]?.content;
@@ -160,13 +172,14 @@ function setAtPath(obj: Record<string, unknown>, keys: string[], value: unknown)
 //
 // `issueKey` is read from `args.issueIdOrKey`; if it's missing or not a
 // string the pre-pass is skipped (the dispatcher will reject the call on
-// its own).
+// its own). `fileRoots` is forwarded to embedLocalImages (see core/file-roots.ts).
 export async function embedImagesForAction(
   toolName: string,
   action: string,
   args: Record<string, unknown>,
   client: JiraClient,
   transports?: { uploadTransport?: UploadTransport; mediaIdTransport?: MediaIdTransport },
+  fileRoots?: readonly string[],
 ): Promise<Record<string, unknown>> {
   const locations = EMBED_LOCATIONS[`${toolName}:${action}`];
   if (!locations) return args;
@@ -187,6 +200,7 @@ export async function embedImagesForAction(
       client,
       uploadTransport: transports?.uploadTransport,
       mediaIdTransport: transports?.mediaIdTransport,
+      fileRoots,
     });
     if (rewritten === value) continue;
     if (!cloned) {

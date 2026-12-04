@@ -13,10 +13,13 @@
 // response written to disk and referenced by `ref:` — identical to the
 // shape every other op emits via the toolkit sandbox.
 
+import * as path from "node:path";
+
 import { z } from "zod";
 
 import type { JiraClient } from "../../auth/jira-client.js";
 import { uploadAttachment } from "../../core/attachments.js";
+import { resolveLocalReadPath } from "../../core/file-roots.js";
 import { jiraSandbox } from "../../core/sandbox.js";
 import { attachmentSummary, type AttachmentSummary } from "../../core/trim.js";
 import type { JiraAttachment } from "../../types/jira.js";
@@ -58,19 +61,30 @@ function parseArgs(raw: Record<string, unknown>): {
 // disk behind a ref. Each `add` call uploads sequentially — attachment
 // uploads are rare and the per-file response is small, so parallelism
 // would only add failure-ordering complexity for no real gain.
+//
+// `fileRoots` (HTTP mode) is checked for every path before the first
+// Jira call, so a refused path doesn't leave a partial upload behind.
 export async function handleAttachmentAdd(
   client: JiraClient,
   rawArgs: Record<string, unknown>,
+  fileRoots?: readonly string[],
 ): Promise<SandboxResult<AttachmentSummary[]>> {
   const { issueIdOrKey, filePaths } = parseArgs(rawArgs);
+
+  const readPaths: string[] = [];
+  for (const p of filePaths) {
+    readPaths.push(await resolveLocalReadPath(p, fileRoots));
+  }
 
   const url = await client.attachmentUploadUrl(issueIdOrKey);
   const authorizationHeader = client.getAuthorizationHeader();
 
   const created: JiraAttachment[] = [];
-  for (const p of filePaths) {
+  for (let i = 0; i < filePaths.length; i++) {
     const uploaded = await uploadAttachment(
-      { filePath: p },
+      // The filename Jira records stays the name the caller gave, even
+      // when the file is read through a resolved symlink.
+      { filePath: readPaths[i], filename: path.basename(filePaths[i]) },
       { url, authorizationHeader },
     );
     created.push(...uploaded);
