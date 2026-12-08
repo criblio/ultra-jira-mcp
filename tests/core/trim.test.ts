@@ -248,6 +248,30 @@ function makeIssue(overrides: Partial<JiraIssue["fields"]> = {}): JiraIssue {
 }
 
 describe("issueSummary", () => {
+  it("spells out a URL repeated across description and comments only once", () => {
+    const url = "https://figma.example/f?node-id=1-2";
+    const linked = (label: string) => ({
+      type: "doc",
+      version: 1,
+      content: [{ type: "paragraph", content: [{ type: "text", text: label, marks: [{ type: "link", attrs: { href: url } }] }] }],
+    });
+    const s = issueSummary(
+      makeIssue({
+        description: linked("Design") as never,
+        comment: {
+          comments: [
+            { id: "c1", author: { accountId: "a", displayName: "A" }, body: linked("Frame") as never, created: "t", updated: "t" },
+          ],
+          total: 1,
+        } as never,
+      }),
+    );
+    expect(s.description).toBe(`Design (${url})`);
+    expect(s.comments[0].body).toBe("Frame");
+    // A comment summarized on its own still shows the URL.
+    expect(commentSummary({ id: "c1", author: null, body: linked("Frame"), created: "t", updated: "t" } as never).body).toBe(`Frame (${url})`);
+  });
+
   it("produces a content-preserving projection for a normal issue", () => {
     const s = issueSummary(makeIssue());
     expect(s).toMatchObject({

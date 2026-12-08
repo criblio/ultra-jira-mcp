@@ -10,10 +10,10 @@ tokenizers for a relative comparison.
 
 ## Headline
 
-**Per-call response size: 17–23× smaller** on the typical "fetch a ticket"
+**Per-call response size: 16–19× smaller** on the typical "fetch a ticket"
 and "investigate a rich ticket" flows. The trim projection plus list
 endpoint trims (the body of the work in v2) collapse 50–270 KB Jira
-payloads into 1–12 KB summaries that still preserve the description,
+payloads into 1–15 KB summaries that still preserve the description,
 comments, subtasks, and links inline.
 
 **Tool listing: 1.5× smaller unfiltered, 55× smaller in code-api mode.**
@@ -47,9 +47,9 @@ search returning a small page of results.
 
 | scenario                  | v1      | v2 classic | v2 code-api summary | v2 code-api +full | classic vs v1     |
 | ------------------------- | ------- | ---------- | ------------------- | ----------------- | ----------------- |
-| fetch 1 simple ticket     | 21.2KB  | 1.2KB      | 1.4KB               | 45.0KB            | **17.1× smaller** |
-| investigate rich ticket   | 268.4KB | 11.6KB     | 12.0KB              | 423.9KB           | **23.1× smaller** |
-| JQL search ~10 tickets    | 20.5KB  | 2.9KB      | 3.1KB               | 28.4KB            | **7.0× smaller**  |
+| fetch 1 simple ticket     | 21.2KB  | 1.3KB      | 1.5KB               | 45.1KB            | **15.9× smaller** |
+| investigate rich ticket   | 268.4KB | 14.3KB     | 14.6KB              | 426.6KB           | **18.8× smaller** |
+| JQL search ~10 tickets    | 20.6KB  | 2.9KB      | 3.1KB               | 28.5KB            | **7.1× smaller**  |
 
 `v2 code-api summary` is what the agent sees if it never reads a `ref`
 file — the trimmed JSON that `jira-cli` prints on stdout. `v2 code-api
@@ -59,7 +59,7 @@ on how much detail the agent actually needs.
 
 The `investigate rich ticket` row is the headline: v1 dumps **268 KB**
 (~67k tokens) into the context window for a single ticket-with-comments
-investigation; v2 classic returns **11.6 KB** (~2,900 tokens) preserving
+investigation; v2 classic returns **14.3 KB** (~3,600 tokens) preserving
 the same content via the trim projection.
 
 ## Why v2 wins per call
@@ -86,6 +86,12 @@ still pretty-prints when stdout is a terminal), and people on repeated
 rows (comment authors, search-result assignees) carry only a display
 name. A ticket's own assignee and reporter keep their `accountId`, so
 an agent can reassign without another lookup.
+
+Since 2.12.1 flattened rich text keeps link URLs (`label (url)`); before,
+only the label survived, so an agent couldn't open a linked design, PR or
+doc. A URL repeated across one issue's description and comments is spelled
+out once. The rich benchmark ticket links 36 times, mostly to Figma, which
+is why its row grew from 11.6 KB to 14.3 KB.
 
 ## Reproducing the numbers
 

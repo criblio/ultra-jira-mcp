@@ -317,7 +317,45 @@ describe("adfToPlainText", () => {
         t("link", [{ type: "link", attrs: { href: "https://x" } }]),
       ),
     );
-    expect(adfToPlainText(d)).toBe("bold and code and link");
+    expect(adfToPlainText(d)).toBe("bold and code and link (https://x)");
+  });
+
+  it("keeps link URLs, once when the label is the URL", () => {
+    const d = doc(
+      p(t("Design", [{ type: "link", attrs: { href: "https://figma.example/d?node-id=1-2" } }, { type: "strong" }])),
+      p(t("https://example.com/a", [{ type: "link", attrs: { href: "https://example.com/a" } }])),
+      p(t("wiki", [{ type: "link", attrs: { href: "https://en.wikipedia.org/wiki/Foo_(bar)" } }])),
+    );
+    expect(adfToPlainText(d)).toBe(
+      "Design (https://figma.example/d?node-id=1-2)\n\nhttps://example.com/a\n\nwiki (https://en.wikipedia.org/wiki/Foo_(bar))",
+    );
+  });
+
+  it("shows a URL once within one call", () => {
+    const link = (label: string) => t(label, [{ type: "link", attrs: { href: "https://figma.example/f?node-id=1" } }]);
+    const d = doc(p(link("Landing page"), t(" "), link("figma-comment:42")));
+    expect(adfToPlainText(d)).toBe("Landing page (https://figma.example/f?node-id=1) figma-comment:42");
+  });
+
+  it("still drops unsafe link targets", () => {
+    for (const href of ["javascript:alert(1)", "data:text/html;base64,PGI+", "vbscript:msgbox", "file:///etc/passwd"]) {
+      const d = doc(p(t("click", [{ type: "link", attrs: { href } }])));
+      expect(adfToPlainText(d)).toBe("click");
+    }
+  });
+
+  it("leaves markdown-like characters inside a URL alone", () => {
+    const href = "https://example.com/a*b*c~~d~~e_f`g`";
+    const d = doc(p(t("odd", [{ type: "link", attrs: { href } }]), t(" and "), t("bold", [{ type: "strong" }])));
+    expect(adfToPlainText(d)).toBe(`odd (${href}) and bold`);
+  });
+
+  it("falls back to the label when the target has whitespace, and to the URL when the label is empty", () => {
+    const d = doc(
+      p(t("spaced", [{ type: "link", attrs: { href: "https://example.com/a b" } }])),
+      p(t("", [{ type: "link", attrs: { href: "https://example.com/empty" } }])),
+    );
+    expect(adfToPlainText(d)).toBe("spaced\n\nhttps://example.com/empty");
   });
 
   it("leaves block structure (newlines) intact", () => {
