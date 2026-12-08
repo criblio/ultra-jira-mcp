@@ -120,7 +120,7 @@ jobs:
           # Always create PRs (never push directly), and never auto-merge.
           CREATE_PR: 'true'
           AUTO_MERGE: 'false'
-          # Model providers: the Cribl StreamAI gateway (staging org) first; any
+          # Model providers: the Cribl StreamAI gateway first; any
           # failure before a tool runs falls through to Gemini.
           CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
           CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
