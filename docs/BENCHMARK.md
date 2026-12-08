@@ -10,13 +10,13 @@ tokenizers for a relative comparison.
 
 ## Headline
 
-**Per-call response size: ~17× smaller** on the typical "fetch a ticket"
+**Per-call response size: 17–23× smaller** on the typical "fetch a ticket"
 and "investigate a rich ticket" flows. The trim projection plus list
 endpoint trims (the body of the work in v2) collapse 50–270 KB Jira
-payloads into 1–16 KB summaries that still preserve the description,
+payloads into 1–12 KB summaries that still preserve the description,
 comments, subtasks, and links inline.
 
-**Tool listing: 1.5× smaller unfiltered, 99× smaller in code-api mode.**
+**Tool listing: 1.5× smaller unfiltered, 55× smaller in code-api mode.**
 The classic-mode listing is similar to v1 in size, since 16 fatter
 consolidated tools sit in roughly the same space as 85 thinner v1 tools.
 The bigger lever is `JIRA_ENABLED_CATEGORIES` filtering or the optional
@@ -30,11 +30,11 @@ the agent's shell — no further MCP traffic.
 | mode         | bytes  | ~tokens |
 | ------------ | ------ | ------- |
 | v1           | 38.9KB | 9,947   |
-| v2 classic   | 25.1KB | 6,427   |
-| v2 code-api  | 401B   | 100     |
+| v2 classic   | 26.7KB | 6,823   |
+| v2 code-api  | 727B   | 182     |
 
 - **v2 classic vs v1: 1.5× smaller**
-- **v2 code-api vs v1: 99× smaller**
+- **v2 code-api vs v1: 55× smaller**
 
 Filtering with `JIRA_ENABLED_CATEGORIES` cuts classic further (a 3-category
 filter lands around 6 KB — see `CHANGELOG.md`).
@@ -47,9 +47,9 @@ search returning a small page of results.
 
 | scenario                  | v1      | v2 classic | v2 code-api summary | v2 code-api +full | classic vs v1     |
 | ------------------------- | ------- | ---------- | ------------------- | ----------------- | ----------------- |
-| fetch 1 simple ticket     | 20.3KB  | 1.2KB      | 1.3KB               | 43.4KB            | **17.5× smaller** |
-| investigate rich ticket   | 270.7KB | 15.5KB     | 15.8KB              | 430.6KB           | **17.5× smaller** |
-| JQL search ~10 tickets    | 20.5KB  | 3.5KB      | 3.7KB               | 29.1KB            | **5.8× smaller**  |
+| fetch 1 simple ticket     | 21.2KB  | 1.2KB      | 1.4KB               | 45.0KB            | **17.1× smaller** |
+| investigate rich ticket   | 268.4KB | 11.6KB     | 12.0KB              | 423.9KB           | **23.1× smaller** |
+| JQL search ~10 tickets    | 20.5KB  | 2.9KB      | 3.1KB               | 28.4KB            | **7.0× smaller**  |
 
 `v2 code-api summary` is what the agent sees if it never reads a `ref`
 file — the trimmed JSON that `jira-cli` prints on stdout. `v2 code-api
@@ -57,9 +57,9 @@ file — the trimmed JSON that `jira-cli` prints on stdout. `v2 code-api
 `ref:` path the CLI emits. Real sessions land somewhere between based
 on how much detail the agent actually needs.
 
-The `investigate rich ticket` row is the headline: v1 dumps **270 KB**
+The `investigate rich ticket` row is the headline: v1 dumps **268 KB**
 (~67k tokens) into the context window for a single ticket-with-comments
-investigation; v2 classic returns **15.5 KB** (~3,900 tokens) preserving
+investigation; v2 classic returns **11.6 KB** (~2,900 tokens) preserving
 the same content via the trim projection.
 
 ## Why v2 wins per call
@@ -79,6 +79,13 @@ Three changes do most of the work:
 3. **ADF flattening.** Atlassian Document Format trees flatten to
    plain text on the way out, so a 500-byte rich-text comment doesn't
    show up as a 4 KB nested AST.
+
+Since 2.12.0 two smaller changes trim another 15–35%: responses are
+compact JSON (indentation was 15–20% of every summary; `jira-cli`
+still pretty-prints when stdout is a terminal), and people on repeated
+rows (comment authors, search-result assignees) carry only a display
+name. A ticket's own assignee and reporter keep their `accountId`, so
+an agent can reassign without another lookup.
 
 ## Reproducing the numbers
 

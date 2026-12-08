@@ -45,7 +45,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "dotenv": "^18.0.10",
     "marked": "^18.0.3",
-    "ultra-mcp-toolkit": "^1.6.0",
+    "ultra-mcp-toolkit": "^1.8.0",
     "undici": "^8.2.0",
     "zod": "^4.4.3"
   },
