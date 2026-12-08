@@ -317,7 +317,29 @@ describe("adfToPlainText", () => {
         t("link", [{ type: "link", attrs: { href: "https://x" } }]),
       ),
     );
-    expect(adfToPlainText(d)).toBe("bold and code and link");
+    expect(adfToPlainText(d)).toBe("bold and code and link (https://x)");
+  });
+
+  it("keeps link URLs, once when the label is the URL", () => {
+    const d = doc(
+      p(t("Design", [{ type: "link", attrs: { href: "https://figma.example/d?node-id=1-2" } }, { type: "strong" }])),
+      p(t("https://example.com/a", [{ type: "link", attrs: { href: "https://example.com/a" } }])),
+      p(t("wiki", [{ type: "link", attrs: { href: "https://en.wikipedia.org/wiki/Foo_(bar)" } }])),
+    );
+    expect(adfToPlainText(d)).toBe(
+      "Design (https://figma.example/d?node-id=1-2)\n\nhttps://example.com/a\n\nwiki (https://en.wikipedia.org/wiki/Foo_(bar))",
+    );
+  });
+
+  it("shows a URL once per field", () => {
+    const link = (label: string) => t(label, [{ type: "link", attrs: { href: "https://figma.example/f?node-id=1" } }]);
+    const d = doc(p(link("Landing page"), t(" "), link("figma-comment:42")));
+    expect(adfToPlainText(d)).toBe("Landing page (https://figma.example/f?node-id=1) figma-comment:42");
+  });
+
+  it("still drops unsafe link targets", () => {
+    const d = doc(p(t("click", [{ type: "link", attrs: { href: "javascript:alert(1)" } }])));
+    expect(adfToPlainText(d)).toBe("click");
   });
 
   it("leaves block structure (newlines) intact", () => {

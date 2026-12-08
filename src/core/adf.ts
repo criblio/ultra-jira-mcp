@@ -75,14 +75,29 @@ export function adfToMarkdown(doc: unknown): string {
 // Convenience alias kept around so callers that only need plain text
 // (previews, search snippets) don't have to strip markdown markers
 // themselves. Uses the markdown renderer then removes inline markers.
-export function adfToPlainText(doc: unknown): string {
+/**
+ * `shown` collects URLs already printed. Pass one set to every field of
+ * an issue so a URL repeated across its description and comments is
+ * spelled out only the first time.
+ */
+export function adfToPlainText(doc: unknown, shown: Set<string> = new Set()): string {
   const md = adfToMarkdown(doc);
   return md
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/\*(.+?)\*/g, "$1")
     .replace(/~~(.+?)~~/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+    // Keep the URL: a link's target is often the point of the text (a
+    // design, a PR, a doc), and the agent can't follow a bare label.
+    // A URL already in `shown` is left out the second time; synced
+    // comments (Figma, for one) link the same few targets again and
+    // again. The URL pattern allows one level of balanced parentheses
+    // (Wikipedia-style).
+    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => {
+      if (shown.has(url)) return label;
+      shown.add(url);
+      return label === url ? url : `${label} (${url})`;
+    });
 }
 
 interface RenderCtx {

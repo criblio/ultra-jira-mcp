@@ -74,13 +74,18 @@ export interface CommentSummary {
   body: string;
 }
 
-export const commentSummary = (c: JiraComment): CommentSummary => ({
+// Separate from commentSummary so the exported one keeps a single
+// parameter: it is registered as a TrimFn and could be passed to map().
+const summarizeComment = (c: JiraComment, shownUrls: Set<string>): CommentSummary => ({
   id: c.id,
   author: nameSummary(c.author),
   created: c.created,
   updated: c.updated !== c.created ? c.updated : undefined,
-  body: adfToPlainText(c.body),
+  body: adfToPlainText(c.body, shownUrls),
 });
+
+export const commentSummary = (c: JiraComment): CommentSummary =>
+  summarizeComment(c, new Set());
 
 // --- Attachment ---------------------------------------------------------
 
@@ -195,6 +200,9 @@ export const issueSummary = (i: JiraIssue): IssueSummary => {
   const attachments = i.fields.attachment ?? [];
   const subtasks = i.fields.subtasks ?? [];
   const links = i.fields.issuelinks ?? [];
+  // Shared so a URL repeated across the description and comments is
+  // spelled out once.
+  const shownUrls = new Set<string>();
   return {
     key: i.key,
     id: i.id,
@@ -206,7 +214,7 @@ export const issueSummary = (i: JiraIssue): IssueSummary => {
     labels: i.fields.labels ?? [],
     created: i.fields.created,
     updated: i.fields.updated,
-    description: adfToPlainText(i.fields.description),
+    description: adfToPlainText(i.fields.description, shownUrls),
     parent: i.fields.parent
       ? {
           id: i.fields.parent.id,
@@ -224,7 +232,7 @@ export const issueSummary = (i: JiraIssue): IssueSummary => {
     })),
     issuelinks: links.map(issueLinkSummary),
     commentCount: i.fields.comment?.total ?? comments.length,
-    comments: comments.map(commentSummary),
+    comments: comments.map((c) => summarizeComment(c, shownUrls)),
     attachmentCount: attachments.length,
     attachments: attachments.map(attachmentSummary),
   };
