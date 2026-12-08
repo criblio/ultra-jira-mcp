@@ -331,15 +331,31 @@ describe("adfToPlainText", () => {
     );
   });
 
-  it("shows a URL once per field", () => {
+  it("shows a URL once within one call", () => {
     const link = (label: string) => t(label, [{ type: "link", attrs: { href: "https://figma.example/f?node-id=1" } }]);
     const d = doc(p(link("Landing page"), t(" "), link("figma-comment:42")));
     expect(adfToPlainText(d)).toBe("Landing page (https://figma.example/f?node-id=1) figma-comment:42");
   });
 
   it("still drops unsafe link targets", () => {
-    const d = doc(p(t("click", [{ type: "link", attrs: { href: "javascript:alert(1)" } }])));
-    expect(adfToPlainText(d)).toBe("click");
+    for (const href of ["javascript:alert(1)", "data:text/html;base64,PGI+", "vbscript:msgbox", "file:///etc/passwd"]) {
+      const d = doc(p(t("click", [{ type: "link", attrs: { href } }])));
+      expect(adfToPlainText(d)).toBe("click");
+    }
+  });
+
+  it("leaves markdown-like characters inside a URL alone", () => {
+    const href = "https://example.com/a*b*c~~d~~e_f`g`";
+    const d = doc(p(t("odd", [{ type: "link", attrs: { href } }]), t(" and "), t("bold", [{ type: "strong" }])));
+    expect(adfToPlainText(d)).toBe(`odd (${href}) and bold`);
+  });
+
+  it("falls back to the label when the target has whitespace, and to the URL when the label is empty", () => {
+    const d = doc(
+      p(t("spaced", [{ type: "link", attrs: { href: "https://example.com/a b" } }])),
+      p(t("", [{ type: "link", attrs: { href: "https://example.com/empty" } }])),
+    );
+    expect(adfToPlainText(d)).toBe("spaced\n\nhttps://example.com/empty");
   });
 
   it("leaves block structure (newlines) intact", () => {

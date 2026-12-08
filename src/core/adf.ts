@@ -81,23 +81,37 @@ export function adfToMarkdown(doc: unknown): string {
  * spelled out only the first time.
  */
 export function adfToPlainText(doc: unknown, shown: Set<string> = new Set()): string {
-  const md = adfToMarkdown(doc);
-  return md
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/\*(.+?)\*/g, "$1")
-    .replace(/~~(.+?)~~/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
+  // Links come out first and are held aside, so stripping `*`, `~` and
+  // backticks below can't touch the characters inside a URL.
+  const held: string[] = [];
+  const hold = (s: string) => `\u0000${held.push(s) - 1}\u0000`;
+  const text = adfToMarkdown(doc)
     // Keep the URL: a link's target is often the point of the text (a
     // design, a PR, a doc), and the agent can't follow a bare label.
     // A URL already in `shown` is left out the second time; synced
     // comments (Figma, for one) link the same few targets again and
     // again. The URL pattern allows one level of balanced parentheses
     // (Wikipedia-style).
-    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_m, label: string, url: string) => {
-      if (shown.has(url)) return label;
+    .replace(LINK_RE, (_m, rawLabel: string, url: string) => {
+      const label = stripInlineMarkers(rawLabel);
+      if (shown.has(url)) return hold(label);
       shown.add(url);
-      return label === url ? url : `${label} (${url})`;
-    });
+      return hold(!label || label === url ? url : `${label} (${url})`);
+    })
+    // A target LINK_RE can't take (it has whitespace in it) keeps its label.
+    .replace(LEFTOVER_LINK_RE, (_m, rawLabel: string) => hold(stripInlineMarkers(rawLabel)));
+  return stripInlineMarkers(text).replace(/\u0000(\d+)\u0000/g, (_m, i: string) => held[Number(i)]);
+}
+
+const LINK_RE = /\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+const LEFTOVER_LINK_RE = /\[([^\]]*)\]\([^)]*\)/g;
+
+function stripInlineMarkers(s: string): string {
+  return s
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/\*(.+?)\*/g, "$1")
+    .replace(/~~(.+?)~~/g, "$1")
+    .replace(/`([^`]+)`/g, "$1");
 }
 
 interface RenderCtx {
