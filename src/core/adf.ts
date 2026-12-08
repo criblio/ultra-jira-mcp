@@ -82,10 +82,13 @@ export function adfToMarkdown(doc: unknown): string {
  */
 export function adfToPlainText(doc: unknown, shown: Set<string> = new Set()): string {
   // Links come out first and are held aside, so stripping `*`, `~` and
-  // backticks below can't touch the characters inside a URL.
+  // backticks below can't touch the characters inside a URL. NULs mark
+  // the held spots, so any NUL already in the text is removed first;
+  // otherwise ticket text could pose as a marker and pull in a held link.
   const held: string[] = [];
   const hold = (s: string) => `\u0000${held.push(s) - 1}\u0000`;
   const text = adfToMarkdown(doc)
+    .replace(/\u0000/g, "")
     // Keep the URL: a link's target is often the point of the text (a
     // design, a PR, a doc), and the agent can't follow a bare label.
     // A URL already in `shown` is left out the second time; synced

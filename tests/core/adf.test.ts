@@ -337,6 +337,11 @@ describe("adfToPlainText", () => {
     expect(adfToPlainText(d)).toBe("Landing page (https://figma.example/f?node-id=1) figma-comment:42");
   });
 
+  it("doesn't let NULs in the text pose as held-link markers", () => {
+    const d = doc(p(t("a\u00000\u0000b "), t("x", [{ type: "link", attrs: { href: "https://example.com/x" } }])));
+    expect(adfToPlainText(d)).toBe("a0b x (https://example.com/x)");
+  });
+
   it("still drops unsafe link targets", () => {
     for (const href of ["javascript:alert(1)", "data:text/html;base64,PGI+", "vbscript:msgbox", "file:///etc/passwd"]) {
       const d = doc(p(t("click", [{ type: "link", attrs: { href } }])));
