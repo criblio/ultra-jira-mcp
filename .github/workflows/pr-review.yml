@@ -164,7 +164,7 @@ jobs:
           PR_DIFF_FILE: pr-diff.patch
           FOCUS_AREAS: ${{ inputs.focus_areas || 'security,logic,tests' }}
           SUGGEST_TESTS: ${{ inputs.suggest_tests || 'true' }}
-          # Model providers: the Cribl StreamAI gateway (staging org) first; any
+          # Model providers: the Cribl StreamAI gateway first; any
           # failure before a tool runs falls through to Gemini.
           CRIBL_AI_GATEWAY_URL: ${{ secrets.CRIBL_AI_GATEWAY_URL }}
           CRIBL_AI_GATEWAY_API_KEY: ${{ secrets.CRIBL_AI_GATEWAY_API_KEY }}
