@@ -10,9 +10,6 @@ import {
   writeTenantCache,
 } from "../../src/core/tenant-cache.js";
 
-// Scope cleanup to the tenant subdirectory. Other test files (notably
-// sandbox.test.ts) create session dirs under rootCacheDir() — removing
-// the whole root races with those.
 async function rmTenantDir(): Promise<void> {
   await fs.rm(path.join(rootCacheDir(), "tenant"), {
     recursive: true,

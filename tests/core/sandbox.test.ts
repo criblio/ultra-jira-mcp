@@ -214,3 +214,13 @@ describe("cleanupStaleSessions()", () => {
     expect(result.skipped).not.toContain("broken-link");
   });
 });
+
+describe("per-file sandbox root", () => {
+  // tests/setup/isolated-tmpdir.ts must take effect before src/core/sandbox.ts
+  // loads, or test files share one root and their cache cleanup collides.
+  it("sits under this test file's own temp dir", () => {
+    const tmp = process.env.TMPDIR!;
+    expect(path.basename(tmp)).toMatch(/^jmt-/);
+    expect(rootCacheDir()).toBe(path.join(tmp, "jira-mcp"));
+  });
+});
