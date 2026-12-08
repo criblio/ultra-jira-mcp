@@ -17,7 +17,7 @@ upstream model. The agents log which model answered each run, for example
 `Generated with cribl-streamai (claude-haiku-5-5)`.
 
 - `CRIBL_AI_GATEWAY_URL`: the gateway root, for example
-  `https://stream-ai.<workspace>.<org>.cribl-staging.cloud`. A trailing `/v1`
+  `https://stream-ai.<workspace>.<org>.cribl.cloud`. A trailing `/v1`
   is accepted and normalized.
 - `CRIBL_AI_GATEWAY_API_KEY`: a client key from **StreamAI → Keys → Add Key**
   in that workspace. Keys expire after at most a year, so rotate before then.
