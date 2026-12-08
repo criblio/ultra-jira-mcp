@@ -41,32 +41,44 @@ export const userSummary = (u: JiraUser | null | undefined): UserSummary | null 
   };
 };
 
-// People embedded in issues, comments, and search rows. No email: the
-// agent needs accountId to assign or mention and displayName to talk
-// about someone, and every read would otherwise put addresses in
-// context. The full response still has it.
-export type PersonSummary = Omit<UserSummary, "emailAddress">;
+// An issue's assignee and reporter: the people an agent acts on, so it
+// keeps accountId (needed to assign or mention). No email or active flag:
+// every read would otherwise carry them, and the full response still has
+// them.
+export type PersonSummary = Pick<UserSummary, "accountId" | "displayName">;
 
 export const personSummary = (u: JiraUser | null | undefined): PersonSummary | null => {
   if (!u) return null;
-  return { accountId: u.accountId, displayName: u.displayName, active: u.active };
+  return { accountId: u.accountId, displayName: u.displayName };
+};
+
+// People repeated once per row (comment authors, search-result assignees)
+// keep only the name: on a 26-comment issue the accountId alone was ~1.4 KB.
+// An agent that needs to act on one looks them up with user.assignable, as
+// the skill's assign recipe already does.
+export type NameSummary = Pick<UserSummary, "displayName">;
+
+export const nameSummary = (u: JiraUser | null | undefined): NameSummary | null => {
+  if (!u) return null;
+  return { displayName: u.displayName };
 };
 
 // --- Comment ------------------------------------------------------------
 
 export interface CommentSummary {
   id: string;
-  author: PersonSummary | null;
+  author: NameSummary | null;
   created: string;
-  updated: string;
+  // Present only when the comment was edited after it was posted.
+  updated?: string;
   body: string;
 }
 
 export const commentSummary = (c: JiraComment): CommentSummary => ({
   id: c.id,
-  author: personSummary(c.author),
+  author: nameSummary(c.author),
   created: c.created,
-  updated: c.updated,
+  updated: c.updated !== c.created ? c.updated : undefined,
   body: adfToPlainText(c.body),
 });
 
@@ -240,7 +252,11 @@ export interface SearchSummary {
   // continue paging.
   isLast?: boolean;
   nextPageToken?: string;
-  issues: Array<Pick<IssueSummary, "key" | "summary" | "status" | "assignee" | "priority" | "updated">>;
+  issues: Array<
+    Pick<IssueSummary, "key" | "summary" | "status" | "priority" | "updated"> & {
+      assignee: NameSummary | null;
+    }
+  >;
 }
 
 export const searchSummary = (
@@ -260,7 +276,7 @@ export const searchSummary = (
     key: i.key,
     summary: i.fields?.summary,
     status: i.fields?.status?.name,
-    assignee: personSummary(i.fields?.assignee),
+    assignee: nameSummary(i.fields?.assignee),
     priority: i.fields?.priority?.name,
     updated: i.fields?.updated,
   })),

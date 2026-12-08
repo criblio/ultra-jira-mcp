@@ -159,9 +159,11 @@ export async function loadJiraSkills(): Promise<{ attach(mcp: McpServer): void }
 
 // --- Response helpers --------------------------------------------------
 
+// Compact JSON: a model reads these, and indentation was 15-20% of each
+// response.
 function textResponse(payload: unknown) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify(payload) }],
   };
 }
 
@@ -171,11 +173,11 @@ function errorResponse(error: unknown) {
       content: [
         {
           type: "text" as const,
-          text: JSON.stringify(
-            { error: error.message, statusCode: error.statusCode, details: error.response },
-            null,
-            2,
-          ),
+          text: JSON.stringify({
+            error: error.message,
+            statusCode: error.statusCode,
+            details: error.response,
+          }),
         },
       ],
       isError: true,
@@ -183,13 +185,13 @@ function errorResponse(error: unknown) {
   }
   if (error instanceof Error) {
     return {
-      content: [{ type: "text" as const, text: JSON.stringify({ error: error.message }, null, 2) }],
+      content: [{ type: "text" as const, text: JSON.stringify({ error: error.message }) }],
       isError: true,
     };
   }
   return {
     content: [
-      { type: "text" as const, text: JSON.stringify({ error: "Unknown error occurred" }, null, 2) },
+      { type: "text" as const, text: JSON.stringify({ error: "Unknown error occurred" }) },
     ],
     isError: true,
   };
