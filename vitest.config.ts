@@ -14,6 +14,9 @@ export default defineConfig({
     env: { ULTRA_MCP_DISCOVERY: "0" },
     // Test files run in parallel, so each gets its own TMPDIR (and with
     // it its own sandbox root) to keep their cache cleanup apart.
+    // Parallel files don't multiply live Jira traffic: only
+    // tests/integration.test.ts calls Jira, it is skipped without
+    // credentials, and tests within one file run one after another.
     setupFiles: ["tests/setup/isolated-tmpdir.ts"],
     pool: "forks",
   },
