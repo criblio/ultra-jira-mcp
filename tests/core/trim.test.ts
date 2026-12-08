@@ -5,6 +5,7 @@ import {
   bareListSummary,
   commentSummary,
   issueSummary,
+  nameSummary,
   paginatedListSummary,
   personSummary,
   projectSummary,
@@ -71,9 +72,37 @@ describe("embedded people", () => {
     active: true,
   };
 
-  it("personSummary drops the email", () => {
-    expect(personSummary(ada)).toEqual({ accountId: "1", displayName: "Ada Lovelace", active: true });
+  it("personSummary keeps accountId and name, drops email and active", () => {
+    expect(personSummary(ada)).toEqual({ accountId: "1", displayName: "Ada Lovelace" });
     expect(personSummary(null)).toBeNull();
+  });
+
+  it("nameSummary keeps only the name", () => {
+    expect(nameSummary(ada)).toEqual({ displayName: "Ada Lovelace" });
+    expect(nameSummary(undefined)).toBeNull();
+  });
+
+  // Repeated once per row, so only the issue's own assignee/reporter keep
+  // the accountId an agent needs to act on them.
+  it("comment authors and search rows carry the name only; issue people keep accountId", () => {
+    const issue = {
+      id: "10",
+      key: "PROJ-1",
+      fields: {
+        summary: "s",
+        status: { name: "Open" },
+        assignee: ada,
+        reporter: ada,
+        comment: { comments: [{ id: "c1", author: ada, body: adfDoc("hi"), created: "t", updated: "t" }], total: 1 },
+      },
+    } as unknown as JiraIssue;
+    const s = issueSummary(issue);
+    expect(s.assignee).toEqual({ accountId: "1", displayName: "Ada Lovelace" });
+    expect(s.reporter).toEqual({ accountId: "1", displayName: "Ada Lovelace" });
+    expect(s.comments[0].author).toEqual({ displayName: "Ada Lovelace" });
+    expect(searchSummary({ issues: [issue] } as unknown as JiraSearchResult).issues[0].assignee).toEqual({
+      displayName: "Ada Lovelace",
+    });
   });
 
   it("issue, comment, and search summaries carry no email", () => {
@@ -138,6 +167,15 @@ describe("commentSummary", () => {
     expect(s.author?.displayName).toBe("Author");
     expect(s.body.length).toBe(400);
     expect(s.body.endsWith("…")).toBe(false);
+  });
+
+  it("keeps updated only when the comment was edited", () => {
+    const base = { id: "1", body: adfDoc("hi"), author: { accountId: "u1", displayName: "A" } };
+    const unedited = commentSummary({ ...base, created: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z" });
+    expect(unedited.updated).toBeUndefined();
+    expect(JSON.stringify(unedited)).not.toContain("updated");
+    const edited = commentSummary({ ...base, created: "2026-01-01T00:00:00.000Z", updated: "2026-01-02T00:00:00.000Z" });
+    expect(edited.updated).toBe("2026-01-02T00:00:00.000Z");
   });
 });
 
