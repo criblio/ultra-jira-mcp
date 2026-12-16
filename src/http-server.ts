@@ -28,6 +28,9 @@ export const DEFAULT_HTTP_PORT = 18001;
 export interface JiraHttpOptions {
   host?: string;
   port?: number;
+  // Directories the server may read local files from (JIRA_MCP_FILE_ROOTS).
+  // Unset means none: HTTP mode refuses every local path.
+  fileRoots?: readonly string[];
 }
 
 export async function startJiraHttpServer(
@@ -39,6 +42,7 @@ export async function startJiraHttpServer(
   }
   const tools = getV2Tools(base.toolFilter);
   const disabledActions = base.toolFilter.disabledActions;
+  const fileRoots = opts.fileRoots ?? [];
   const skills = await loadJiraSkills();
 
   return startHttpServer({
@@ -58,6 +62,7 @@ export async function startJiraHttpServer(
         disabledActions,
         skills,
         confirm: { actions: base.toolFilter.confirmActions ?? [] },
+        fileRoots,
       });
     },
     banner: `Jira MCP server running on streamable HTTP (mode=classic, tools=${tools.length})`,

@@ -138,11 +138,14 @@ export function isV2Tool(name: string): boolean {
   return toolByName.has(name);
 }
 
+// `fileRoots` limits which local paths the file-reading actions may use
+// (see core/file-roots.ts). Undefined reads any path, as stdio does.
 export async function handleV2Tool(
   client: JiraClient,
   name: string,
   args: Record<string, unknown>,
   disabledActions?: readonly string[],
+  fileRoots?: readonly string[],
 ): Promise<unknown> {
   const tool = toolByName.get(name);
   if (!tool) {
@@ -154,7 +157,7 @@ export async function handleV2Tool(
   // safety knob still gates uploads.
   if (name === "jira_attachment" && args.action === "add") {
     assertOperationEnabled("attachment.add", disabledActions);
-    return handleAttachmentAdd(client, args);
+    return handleAttachmentAdd(client, args, fileRoots);
   }
   // Pre-pass: on issue.update / comment.{add,update}, upload any local
   // images referenced in the markdown body and rewrite them to
@@ -162,7 +165,7 @@ export async function handleV2Tool(
   // A no-op (returns the same args) for every other action and for
   // bodies with no local images.
   const action = typeof args.action === "string" ? args.action : "";
-  const withImages = await embedImagesForAction(name, action, args, client);
+  const withImages = await embedImagesForAction(name, action, args, client, undefined, fileRoots);
   return dispatchTool(tool, operations, client, withImages, disabledActions);
 }
 

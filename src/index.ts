@@ -6,6 +6,7 @@ import { closeHttpPool } from "ultra-mcp-toolkit/transport";
 
 import { getConfig, getServerConfig } from "./config.js";
 import { JiraClient } from "./auth/jira-client.js";
+import { parseFileRoots, FILE_ROOTS_ENV } from "./core/file-roots.js";
 import { getV2Tools } from "./tools/v2/index.js";
 import { bootCodeApi } from "./codeapi/boot.js";
 import { createJiraServer, loadJiraSkills, type ModeState } from "./server.js";
@@ -19,6 +20,7 @@ async function main() {
     await startJiraHttpServer(getServerConfig(), {
       host: process.env.JIRA_MCP_HTTP_HOST || undefined,
       port: parseHttpPort(process.env.JIRA_MCP_HTTP_PORT),
+      fileRoots: parseFileRoots(process.env[FILE_ROOTS_ENV]),
     });
     return;
   }
