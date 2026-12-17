@@ -13,10 +13,13 @@
 // response written to disk and referenced by `ref:` — identical to the
 // shape every other op emits via the toolkit sandbox.
 
+import * as path from "node:path";
+
 import { z } from "zod";
 
 import type { JiraClient } from "../../auth/jira-client.js";
 import { uploadAttachment } from "../../core/attachments.js";
+import { resolveLocalFile } from "../../core/local-files.js";
 import { jiraSandbox } from "../../core/sandbox.js";
 import { attachmentSummary, type AttachmentSummary } from "../../core/trim.js";
 import type { JiraAttachment } from "../../types/jira.js";
@@ -58,21 +61,34 @@ function parseArgs(raw: Record<string, unknown>): {
 // disk behind a ref. Each `add` call uploads sequentially — attachment
 // uploads are rare and the per-file response is small, so parallelism
 // would only add failure-ordering complexity for no real gain.
+//
+// `localFileRoots` is the HTTP read policy (see core/local-files.ts);
+// undefined means stdio, where paths are read as given.
 export async function handleAttachmentAdd(
   client: JiraClient,
   rawArgs: Record<string, unknown>,
+  localFileRoots?: readonly string[],
 ): Promise<SandboxResult<AttachmentSummary[]>> {
   const { issueIdOrKey, filePaths } = parseArgs(rawArgs);
+
+  // Check every path before the first Jira call, so a refused file
+  // never leaves a partial upload behind.
+  const files: Array<{ filePath: string; filename: string }> = [];
+  for (const p of filePaths) {
+    files.push({
+      filePath: await resolveLocalFile(p, localFileRoots),
+      // Name the attachment after the path the caller gave, not the
+      // symlink target the read resolves to.
+      filename: path.basename(p),
+    });
+  }
 
   const url = await client.attachmentUploadUrl(issueIdOrKey);
   const authorizationHeader = client.getAuthorizationHeader();
 
   const created: JiraAttachment[] = [];
-  for (const p of filePaths) {
-    const uploaded = await uploadAttachment(
-      { filePath: p },
-      { url, authorizationHeader },
-    );
+  for (const file of files) {
+    const uploaded = await uploadAttachment(file, { url, authorizationHeader });
     created.push(...uploaded);
   }
 
