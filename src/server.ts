@@ -58,6 +58,10 @@ export interface JiraServerOptions {
   // Operations that ask the user first (JIRA_CONFIRM_ACTIONS), and in
   // code-api mode the token store the bridge checks.
   confirm?: { actions: readonly string[]; tokens?: ConfirmTokens };
+  // Local-file read policy for classic tool calls (see core/local-files.ts).
+  // Undefined = stdio, paths read as given. Shared HTTP passes its
+  // JIRA_MCP_FILE_ROOTS list, or [] to refuse every local path.
+  localFileRoots?: readonly string[];
 }
 
 export function createJiraServer(opts: JiraServerOptions): McpServer {
@@ -100,7 +104,9 @@ export function createJiraServer(opts: JiraServerOptions): McpServer {
             if (gate.kind === "stop") return { content: [{ type: "text" as const, text: gate.message }], isError: true };
           }
           try {
-            return textResponse(await handleV2Tool(getClient(), tool.name, args, disabledActions));
+            return textResponse(
+              await handleV2Tool(getClient(), tool.name, args, disabledActions, opts.localFileRoots),
+            );
           } catch (error) {
             return errorResponse(error);
           }

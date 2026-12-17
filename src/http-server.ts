@@ -15,6 +15,7 @@ import { closeHttpPool } from "ultra-mcp-toolkit/transport";
 
 import { JiraClient } from "./auth/jira-client.js";
 import { withCredentials, type JiraServerConfig } from "./config.js";
+import { FILE_ROOTS_ENV, parseFileRoots } from "./core/local-files.js";
 import { createJiraServer, loadJiraSkills } from "./server.js";
 import { getV2Tools } from "./tools/v2/index.js";
 
@@ -40,6 +41,9 @@ export async function startJiraHttpServer(
   const tools = getV2Tools(base.toolFilter);
   const disabledActions = base.toolFilter.disabledActions;
   const skills = await loadJiraSkills();
+  // Local files are read only from these roots. Unset means none: every
+  // local path is refused with a message that names the variable.
+  const localFileRoots = parseFileRoots(process.env[FILE_ROOTS_ENV]);
 
   return startHttpServer({
     host: opts.host,
@@ -58,6 +62,7 @@ export async function startJiraHttpServer(
         disabledActions,
         skills,
         confirm: { actions: base.toolFilter.confirmActions ?? [] },
+        localFileRoots,
       });
     },
     banner: `Jira MCP server running on streamable HTTP (mode=classic, tools=${tools.length})`,

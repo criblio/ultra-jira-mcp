@@ -28,6 +28,7 @@ import {
   type MediaIdTransport,
   type UploadTransport,
 } from "./attachments.js";
+import { resolveLocalFile } from "./local-files.js";
 import { ATTACHMENT_URL_SCHEME } from "./markdown-to-adf.js";
 
 // Matches a markdown image: `![alt](url)` or `![alt](url "title")`.
@@ -56,6 +57,27 @@ export interface EmbedImagesOptions {
   // network round-trips can be exercised offline. Production omits them.
   uploadTransport?: UploadTransport;
   mediaIdTransport?: MediaIdTransport;
+  // HTTP read policy (core/local-files.ts). Undefined = stdio, unrestricted.
+  allowedRoots?: readonly string[];
+}
+
+// Resolves every local image href in `markdown` to the file it will be
+// read from, keyed by the href as written (trimmed). Throws if any path is
+// refused, before the caller makes a Jira call. Remote images are skipped.
+export async function resolveLocalImagePaths(
+  markdown: string,
+  allowedRoots?: readonly string[],
+): Promise<Map<string, string>> {
+  const resolved = new Map<string, string>();
+  for (const match of markdown.matchAll(IMAGE_RE)) {
+    const href = match[2];
+    if (!isLocalImageHref(href)) continue;
+    const key = href.trim();
+    if (resolved.has(key)) continue;
+    // Relative paths resolve against cwd so the upload reads the intended file.
+    resolved.set(key, await resolveLocalFile(path.resolve(key), allowedRoots));
+  }
+  return resolved;
 }
 
 // Replace local-file image hrefs in `markdown` with `attachment:<id>`
@@ -69,26 +91,21 @@ export async function embedLocalImages(
   markdown: string,
   opts: EmbedImagesOptions,
 ): Promise<string> {
-  // First pass: collect the distinct local paths so we upload each once.
-  const localPaths = new Set<string>();
-  for (const match of markdown.matchAll(IMAGE_RE)) {
-    const href = match[2];
-    if (isLocalImageHref(href)) localPaths.add(href.trim());
-  }
-  if (localPaths.size === 0) return markdown;
+  // Resolve (and so refuse) every path before the first Jira call.
+  const resolved = await resolveLocalImagePaths(markdown, opts.allowedRoots);
+  if (resolved.size === 0) return markdown;
 
   const url = await opts.client.attachmentUploadUrl(opts.issueKey);
   const authorizationHeader = opts.client.getAuthorizationHeader();
 
   // path → Media Services UUID. Each local image is uploaded, then its
   // media UUID is resolved from the attachment content redirect — the
-  // ADF media node needs the UUID, not the REST attachment id. Relative
-  // paths resolve against cwd so the upload reads the intended file.
+  // ADF media node needs the UUID, not the REST attachment id.
   const idByPath = new Map<string, string>();
-  for (const p of localPaths) {
-    const resolved = path.resolve(p);
+  for (const [p, filePath] of resolved) {
     const uploaded = await uploadAttachment(
-      { filePath: resolved },
+      // Name the attachment after the path the caller gave, not a symlink target.
+      { filePath, filename: path.basename(path.resolve(p)) },
       { url, authorizationHeader, transport: opts.uploadTransport },
     );
     const contentUrl = uploaded[0]?.content;
@@ -161,18 +178,30 @@ function setAtPath(obj: Record<string, unknown>, keys: string[], value: unknown)
 // `issueKey` is read from `args.issueIdOrKey`; if it's missing or not a
 // string the pre-pass is skipped (the dispatcher will reject the call on
 // its own).
+//
+// `allowedRoots` is the HTTP read policy (undefined = stdio). Every
+// location is checked before any upload, so a refused path in a later
+// field can't leave earlier images uploaded.
 export async function embedImagesForAction(
   toolName: string,
   action: string,
   args: Record<string, unknown>,
   client: JiraClient,
   transports?: { uploadTransport?: UploadTransport; mediaIdTransport?: MediaIdTransport },
+  allowedRoots?: readonly string[],
 ): Promise<Record<string, unknown>> {
   const locations = EMBED_LOCATIONS[`${toolName}:${action}`];
   if (!locations) return args;
 
   const issueKey = args.issueIdOrKey;
   if (typeof issueKey !== "string" || issueKey.length === 0) return args;
+
+  for (const loc of locations) {
+    const value = getAtPath(args, loc);
+    if (typeof value !== "string") continue;
+    if (!/!\[[^\]]*\]\(/.test(value)) continue;
+    await resolveLocalImagePaths(value, allowedRoots);
+  }
 
   let result = args;
   let cloned = false;
@@ -187,6 +216,7 @@ export async function embedImagesForAction(
       client,
       uploadTransport: transports?.uploadTransport,
       mediaIdTransport: transports?.mediaIdTransport,
+      allowedRoots,
     });
     if (rewritten === value) continue;
     if (!cloned) {
